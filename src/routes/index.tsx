@@ -1,23 +1,49 @@
-import { createFileRoute } from "@tanstack/react-router";
-
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
-export const Route = createFileRoute("/")({
+import { createFileRoute } from '@tanstack/react-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, ArrowDownToLine, ChartCandlestick, ChevronDown, CircleHelp, Expand, Layers3, LayoutDashboard, Minus, Plus, RefreshCw, Search, Settings2, ShieldCheck, X } from 'lucide-react';
+import type { IChartApi } from 'lightweight-charts';
+import { Button } from '@/components/ui/button';
+import { TradingChart } from '@/components/TradingChart';
+import { Panels } from '@/components/trading/Panels';
+import { SettingsModal } from '@/components/trading/SettingsModal';
+import { bizTrendEngine, defaultSettings, type Settings } from '@/engine/bizTrendEngine';
+import { fetchMarketData, fetchMTF, generateDemoBars, TIMEFRAMES, type MarketResult, type Timeframe } from '@/services/marketData';
+export const Route = createFileRoute('/')({
+  head: () => ({ meta: [{ title: 'Biz x Trend v2.4 — Stock & Crypto Charts' }, { name: 'description', content: 'A focused stock and crypto charting workspace with Biz zones, trend analysis, and on-demand multi-timeframe data.' }, { property: 'og:title', content: 'Biz x Trend v2.4 — Stock & Crypto Charts' }, { property: 'og:description', content: 'Candlestick charts, support and resistance zones, and multi-timeframe trend analysis in one precise workspace.' }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary_large_image' }] }),
   component: Index,
 });
-
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
+const WATCHLIST = ['AXTI', 'SPCX', 'INTC', 'AMAT', 'SOFI', 'APP', 'NVDA', 'QQQ', 'BTCUSDT'];
+const names: Record<string, string> = { AXTI: 'AXT, Inc.', SPCX: 'The SPAC and New Issue ETF', INTC: 'Intel Corporation', AMAT: 'Applied Materials, Inc.', SOFI: 'SoFi Technologies, Inc.', APP: 'AppLovin Corporation', NVDA: 'NVIDIA Corporation', QQQ: 'Invesco QQQ Trust', BTCUSDT: 'Bitcoin / Tether' };
+const STORAGE = 'biz-trend-settings-v2.4';
 function Index() {
-  return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
-    </div>
-  );
+  const [ticker, setTicker] = useState('AXTI'); const [search, setSearch] = useState(''); const [timeframe, setTimeframe] = useState<Timeframe>('1D');
+  const [settings, setSettings] = useState<Settings>(defaultSettings); const settingsRef = useRef(settings);
+  const [open, setOpen] = useState(false); const [loading, setLoading] = useState(false); const [error, setError] = useState('');
+  const [market, setMarket] = useState<MarketResult>(() => ({ bars: generateDemoBars('AXTI', '1D'), source: 'demo', loadedAt: 0 }));
+  const [mtf, setMtf] = useState<Partial<Record<Timeframe, string>>>({}); const [mtfLoading, setMtfLoading] = useState(false); const mtfRequest = useRef(0);
+  const [lastLoaded, setLastLoaded] = useState(''); const [storageError, setStorageError] = useState('');
+  const controller = useRef<AbortController | null>(null); const chartRef = useRef<IChartApi | null>(null);
+  useEffect(() => { try { const stored = localStorage.getItem(STORAGE); if (stored) { const parsed = JSON.parse(stored) as Partial<Settings>; const next = { ...defaultSettings, ...parsed }; settingsRef.current = next; setSettings(next); } } catch { setStorageError('Device storage is unavailable. Settings will last for this session.'); } }, []);
+  const load = useCallback(async () => {
+    controller.current?.abort(); const abort = new AbortController(); controller.current = abort;
+    setLoading(true); setError('');
+    try { const result = await fetchMarketData(ticker, timeframe, settingsRef.current.apiKey, abort.signal); if (abort.signal.aborted) return; setMarket(result); setLastLoaded(new Date(result.loadedAt).toLocaleTimeString('en-GB', { hour12: false })); }
+    catch (e) { if (!abort.signal.aborted) { setMarket({ bars: [], source: 'demo', loadedAt: 0 }); setError(e instanceof Error ? e.message : 'Unable to load market data.'); } }
+    finally { if (!abort.signal.aborted) setLoading(false); }
+  }, [ticker, timeframe]);
+  useEffect(() => { void load(); setMtf({}); mtfRequest.current++; setMtfLoading(false); return () => controller.current?.abort(); }, [load]);
+  const engine = useMemo(() => bizTrendEngine(market.bars, settings), [market.bars, settings]);
+  const last = market.bars.at(-1);
+  const save = (next: Settings) => { setSettings(next); settingsRef.current = next; try { localStorage.setItem(STORAGE, JSON.stringify(next)); } catch { setStorageError('Settings could not be saved on this device.'); } };
+  const loadMtf = async () => { const id = ++mtfRequest.current; setMtfLoading(true); try { const result = await fetchMTF(ticker, settingsRef.current.apiKey); if (id !== mtfRequest.current) return; setMtf(Object.fromEntries(TIMEFRAMES.map(tf => [tf, bizTrendEngine(result[tf].bars, settingsRef.current)?.trend ?? '—']))); } catch (e) { if (id === mtfRequest.current) setError(e instanceof Error ? e.message : 'Unable to load MTF data.'); } finally { if (id === mtfRequest.current) setMtfLoading(false); } };
+  const selectTicker = (value: string) => { const symbol = value.trim().toUpperCase().replace(/[^A-Z0-9.\-]/g, ''); if (symbol) { setTicker(symbol); setSearch(''); } };
+  const zoom = (factor: number) => { const chart = chartRef.current; const range = chart?.timeScale().getVisibleLogicalRange(); if (!chart || !range) return; const middle = (range.from + range.to) / 2; const half = (range.to - range.from) / 2 * factor; chart.timeScale().setVisibleLogicalRange({ from: middle - half, to: middle + half }); };
+  return <main className="workspace">
+    <header className="app-header"><div className="flex items-center gap-3"><div className="brand-mark"><ChartCandlestick size={22} strokeWidth={2} /></div><h1 className="brand-name">Biz <span className="text-primary">x</span> Trend</h1><span className="version">v2.4</span></div><div className="flex items-center gap-5"><span className="header-meta flex items-center gap-2 text-[10px] text-muted-foreground"><ShieldCheck size={13} /> YOUR EDGE. IN EVERY TIMEFRAME.</span><span className="header-meta h-5 w-px bg-border" /><Button variant="ghost" size="icon" aria-label="Open settings" title="Workspace settings" onClick={() => setOpen(true)}><Settings2 size={17} /></Button></div></header>
+    <nav className="toolbar" aria-label="Market controls"><form className="search" onSubmit={e => { e.preventDefault(); selectTicker(search); }}><Search size={14} /><input aria-label="Search ticker" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search ticker…" /><span className="text-[9px]">↵</span></form><div className="watchlist">{WATCHLIST.map(symbol => <Button key={symbol} size="sm" variant={ticker === symbol ? 'terminal' : 'ghost'} aria-pressed={ticker === symbol} onClick={() => selectTicker(symbol)}>{symbol}</Button>)}</div><div className="divider" /><div className="timeframes" aria-label="Timeframe">{TIMEFRAMES.map(tf => <Button key={tf} variant={timeframe === tf ? 'secondary' : 'ghost'} size="sm" aria-pressed={timeframe === tf} onClick={() => setTimeframe(tf)}>{tf}</Button>)}</div><div className="toolbar-actions flex items-center gap-1"><Button variant="ghost" size="sm" onClick={() => void load()} disabled={loading} title="Refresh market data"><RefreshCw size={13} className={loading ? 'animate-spin' : ''} /><span className="refresh-text">Refresh</span></Button><Button variant="outline" size="sm" onClick={() => void loadMtf()} disabled={mtfLoading || loading} title="Load all four timeframes"><Layers3 size={13} />{mtfLoading ? 'Loading' : 'MTF Load'}</Button></div></nav>
+    <section className="market-header"><div className="flex items-center gap-5"><div><div className="mb-1 flex items-center gap-2"><h2 className="text-base font-bold">{ticker}</h2><span className="rounded border px-1.5 py-0.5 font-mono text-[8px] text-muted-foreground">{ticker.endsWith('USDT') ? 'CRYPTO' : 'NASDAQ'}</span><ChevronDown size={12} className="text-muted-foreground" /></div><div className="market-sub">{names[ticker] ?? ticker} · {timeframe} · {ticker.endsWith('USDT') ? 'USDT' : 'USD'}</div></div><div className="h-9 w-px bg-border" /><div><div className="market-price">{engine?.price.toFixed(2) ?? '—'} <span className="text-xs text-muted-foreground">{ticker.endsWith('USDT') ? 'USDT' : 'USD'}</span></div><div className={`mt-1 font-mono text-[10px] ${engine && engine.change < 0 ? 'text-down' : 'text-up'}`}>{engine ? `${engine.change >= 0 ? '+' : ''}${(engine.price - (market.bars.at(-2)?.close ?? engine.price)).toFixed(2)} (${engine.change >= 0 ? '+' : ''}${engine.change.toFixed(2)}%)` : 'Waiting for data'}</div></div><div className="market-ohlc flex gap-3 self-end pb-1 font-mono text-[9px] text-muted-foreground">{last && [['O', last.open], ['H', last.high], ['L', last.low], ['C', last.close]].map(([label, val]) => <span key={label}>{label} <span className="text-foreground">{Number(val).toFixed(2)}</span></span>)}</div></div><div className="flex flex-wrap items-center gap-3">{market.source === 'demo' && !error && <Button variant="ghost" className="demo-badge" onClick={() => setOpen(true)}><span className="h-1.5 w-1.5 rounded-full bg-gold" />Demo Data — Add Free Twelve Data Key in Settings</Button>}<Button variant={settings.dashboard ? 'secondary' : 'ghost'} size="sm" title="Show or hide dashboard" aria-pressed={settings.dashboard} onClick={() => save({ ...settings, dashboard: !settings.dashboard })}><LayoutDashboard size={13} />Dashboard</Button></div></section>
+    <section className="chart-workspace"><TradingChart bars={market.bars} engine={engine} settings={settings} chartRef={chartRef} /><div className="chart-legend"><span className="text-muted-foreground">{ticker} · {timeframe}</span>{settings.ema && <><span className="text-gold"><i className="legend-dot" />EMA {settings.emaFast}</span><span className="text-muted-foreground"><i className="legend-dot" />EMA {settings.emaSlow}</span></>}{settings.zones && <span className="text-up"><i className="legend-dot" />Biz zones</span>}</div>{(error || storageError) && <div className="error-notice flex items-start gap-3" role="alert"><span>{error || storageError}</span><Button variant="ghost" size="icon" className="h-5 w-5" aria-label="Dismiss notice" onClick={() => { setError(''); setStorageError(''); }}><X /></Button></div>}{engine && <Panels engine={engine} settings={settings} mtf={mtf} mtfLoading={mtfLoading} />}<div className="floating-panel chart-tools"><Button variant="ghost" size="icon" aria-label="Zoom out" title="Zoom out" onClick={() => zoom(1.25)}><Minus size={14} /></Button><Button variant="ghost" size="icon" aria-label="Zoom in" title="Zoom in" onClick={() => zoom(.8)}><Plus size={14} /></Button><span className="mx-1 my-1 w-px bg-border" /><Button variant="ghost" size="icon" aria-label="Fit chart" title="Fit all candles" onClick={() => chartRef.current?.timeScale().fitContent()}><Expand size={13} /></Button><Button variant="ghost" size="icon" aria-label="Latest candles" title="Go to latest candles" onClick={() => chartRef.current?.timeScale().scrollToRealTime()}><ArrowDownToLine size={14} /></Button></div></section>
+    <footer className="status-bar"><div><span className="status-dot" />{loading ? 'LOADING MARKET DATA' : market.source === 'demo' ? 'DEMO FEED' : market.source === 'binance' ? 'BINANCE LIVE' : 'TWELVE DATA'}<span className="mx-3 text-border">|</span>{market.bars.length} BARS<span className="status-extra"><span className="mx-3 text-border">|</span>MANUAL REFRESH</span></div><div className="flex items-center gap-4"><span className="status-extra flex items-center gap-1"><Activity size={10} />Placeholder engine · Not financial advice</span><span>{lastLoaded ? `UPDATED ${lastLoaded}` : 'READY'}</span><CircleHelp size={11} className="status-extra" /></div></footer>
+    <SettingsModal open={open} onOpenChange={setOpen} settings={settings} onSave={save} />
+  </main>;
 }

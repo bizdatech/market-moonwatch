@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Trading workspace architecture
+- Keep provider fetching in `src/services/marketData.ts`, invoked only by initial load, ticker/timeframe changes, Refresh, or MTF Load; no network polling.
+- Keep placeholder indicator structures in `src/engine/bizTrendEngine.ts` so the exact math specification can replace scaffolding without changing the chart UI.
+- Draw custom overlays through chart time/price coordinates on a canvas, with semantic CSS tokens normalized to RGB for lightweight-charts v4 compatibility.
+- User-provided Twelve Data keys and chart settings stay in device storage as explicitly requested; never include keys in logs or source.
