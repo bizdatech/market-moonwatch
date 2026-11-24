@@ -32,12 +32,14 @@ export function TradingChart({ bars, engine, settings, chartRef }: { bars: Bar[]
       volume.setData(bars.map(b => ({ time: b.time as UTCTimestamp, value: b.volume, color: b.close >= b.open ? up.replace(/,[^,]+\)$/, ',0.28)') : down.replace(/,[^,]+\)$/, ',0.28)') })));
     }
     if (settings.ema) {
-      const fast = chart.addLineSeries({ color: gold, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
-      const slow = chart.addLineSeries({ color: rgb('--ema-slow'), lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      const fast = chart.addLineSeries({ color: '#c8e624', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      const slow = chart.addLineSeries({ color: '#888888', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
       fast.setData(engine.emas.fast.map(b => ({ ...b, time: b.time as UTCTimestamp })));
+      const long = chart.addLineSeries({ color: '#555555', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      long.setData(engine.emas.long.map(b => ({ ...b, time: b.time as UTCTimestamp })));
       slow.setData(engine.emas.slow.map(b => ({ ...b, time: b.time as UTCTimestamp })));
     }
-    if (settings.labels) candles.setMarkers(engine.signals.filter(s => s.text.includes('RETEST') || s.text.includes('BREAKOUT')).map(s => ({ time: s.time as UTCTimestamp, position: 'belowBar' as const, color: up, shape: 'arrowUp' as const })));
+    if (settings.labels) candles.setMarkers(engine.signals.filter(s => s.kind === 'up').map(s => ({ time: s.time as UTCTimestamp, position: 'belowBar' as const, color: up, shape: 'arrowUp' as const })));
     const ctx = overlay.getContext('2d');
     let frame = 0;
     const draw = () => {
@@ -53,16 +55,18 @@ export function TradingChart({ bars, engine, settings, chartRef }: { bars: Bar[]
       if (settings.zones) for (const zone of engine.zones) {
         const left = x(zone.start); const top = y(zone.top); const bottom = y(zone.bottom); const right = zone.retired ? x(zone.retired) : edge;
         if (left === null || top === null || bottom === null || right === null) continue;
-        const c = zone.retired ? rgb('--retired') : zone.kind === 'support' ? up : down;
+        const c = zone.kind === 'support' ? '#c8e624' : zone.kind === 'resistance' ? '#ff1744' : '#888888';
         ctx.fillStyle = c; ctx.globalAlpha = zone.retired ? .07 : .13; ctx.fillRect(left, top, right - left, bottom - top);
         ctx.globalAlpha = zone.retired ? .2 : .55; ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.strokeRect(left, top, right - left, bottom - top);
         ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(left, (top + bottom) / 2); ctx.lineTo(right, (top + bottom) / 2); ctx.stroke(); ctx.globalAlpha = 1;
-        if (!zone.retired) { ctx.fillStyle = c; ctx.fillText(zone.kind === 'support' ? 'SUPPORT' : 'RESISTANCE', left + 7, top + 12); }
+        if (!zone.retired) { ctx.fillStyle = c; ctx.fillText(zone.kind.toUpperCase(), left + 7, top + 12); }
       }
       ctx.globalAlpha = 1; ctx.setLineDash([]);
       if (settings.trendlines) {
-        const a = engine.trendline.from; const b = engine.trendline.to; const x1 = x(a.time); const x2 = x(b.time); const y1 = y(a.price); const y2 = y(b.price);
-        if (x1 !== null && x2 !== null && y1 !== null && y2 !== null && x1 !== x2) { ctx.strokeStyle = engine.trend === 'UPTREND' ? rgb('--trend') : down; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(edge, y1 + (y2 - y1) * (edge - x1) / (x2 - x1)); ctx.stroke(); }
+        ctx.fillStyle = '#b05cff';
+        for (const band of [engine.upper, engine.lower]) for (const p of band) { const px = x(p.time); const py = y(p.value); if (px === null || py === null) continue; ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2); ctx.fill(); }
+        ctx.lineCap = 'round';
+        for (const pass of [0, 1]) for (let i = 1; i < engine.mid.length; i++) { const a = engine.mid[i - 1]!; const b = engine.mid[i]!; const x1 = x(a.time), x2 = x(b.time), y1 = y(a.value), y2 = y(b.value); if (x1 === null || x2 === null || y1 === null || y2 === null) continue; ctx.strokeStyle = pass ? (b.rising ? '#ff2e4c' : '#00c853') : 'rgba(0,0,0,0.7)'; ctx.lineWidth = pass ? 4 : 6; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
       }
       if (settings.fibonacci) for (const fib of engine.fib) {
         const left = x(fib.time); const py = y(fib.price);
