@@ -15,7 +15,7 @@ export const Route = createFileRoute('/')({
 });
 const DEFAULT_WATCHLIST = ['AXTI', 'SPCX', 'INTC', 'AMAT', 'SOFI', 'APP', 'NVDA', 'QQQ', 'BTCUSDT'];
 const names: Record<string, string> = { AXTI: 'AXT, Inc.', SPCX: 'The SPAC and New Issue ETF', INTC: 'Intel Corporation', AMAT: 'Applied Materials, Inc.', SOFI: 'SoFi Technologies, Inc.', APP: 'AppLovin Corporation', NVDA: 'NVIDIA Corporation', QQQ: 'Invesco QQQ Trust', BTCUSDT: 'Bitcoin / Tether' };
-const STORAGE = 'biz-trend-settings-v2.4';
+const STORAGE = 'biz_trend_settings_v24';
 const WATCH_STORAGE = 'biz-trend-watchlist-v1';
 const META_STORAGE = 'biz-trend-symbol-meta-v1';
 type Meta = { name: string; exchange: string };
