@@ -117,21 +117,35 @@
 .settings-grid input[type=number] { width: 62px; padding: 6px; border: 1px solid var(--border); background: var(--chart); border-radius: 4px; font-family: var(--font-mono); }
 .settings-grid input[type=checkbox] { accent-color: var(--primary); }
 .error-notice { position: absolute; top: 50px; left: 24px; max-width: 380px; z-index: 9; background: var(--card); border: 1px solid var(--down); color: var(--down); padding: 12px; border-radius: 4px; }
+.search-wrap { position: relative; }
+.symbol-dropdown { position: absolute; top: calc(100% + 6px); left: 0; width: 360px; max-width: 90vw; max-height: 380px; overflow-y: auto; z-index: 30; background: var(--card); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--panel-shadow); padding: 4px; }
+.symbol-option { display: grid; grid-template-columns: 78px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 8px 10px; border-radius: 4px; font: 11px var(--font-mono); }
+.symbol-option:hover, .symbol-option[aria-selected=true] { background: var(--secondary); }
+.symbol-option .sym { font-weight: 700; color: var(--foreground); }
+.symbol-option .nm { color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-sans, inherit); }
+.symbol-option .ex { font-size: 9px; color: var(--muted-foreground); text-align: right; }
+.symbol-empty { padding: 10px; font: 10px var(--font-mono); color: var(--muted-foreground); }
+.pill { position: relative; display: inline-flex; }
+.pill-remove { position: absolute; top: -5px; right: -5px; width: 15px; height: 15px; border-radius: 99px; display: none; align-items: center; justify-content: center; background: var(--card); border: 1px solid var(--border); color: var(--muted-foreground); }
+.pill:hover .pill-remove, .pill:focus-within .pill-remove { display: inline-flex; }
+.pill-remove:hover { color: var(--down); border-color: var(--down); }
+@media (hover: none) { .pill-remove { display: inline-flex; } }
+.session-badge { display: inline-flex; align-items: center; gap: 6px; font: 10px var(--font-mono); color: var(--muted-foreground); border: 1px solid var(--border); border-radius: 99px; padding: 4px 9px; white-space: nowrap; }
+.session-badge .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--gold); }
+.session-badge.open .dot { background: var(--up); }
 @media (max-width: 1250px) { .toolbar { flex-wrap: wrap; gap: 10px; } .watchlist { flex: 1; } .toolbar .divider { display: none; } .dashboard, .trend-box { right: 75px; width: 315px; } .dashboard td { padding-left: 9px; padding-right: 9px; } }
 @media (max-width: 760px) {
   .workspace { height: auto; min-height: 100dvh; overflow: visible; }
   .app-header { height: 59px; padding: 0 14px; } .brand-name { font-size: 16px; }
   .header-meta { display: none; } .toolbar { padding: 10px 14px; gap: 8px; }
-  .search { width: 140px; } .watchlist { order: 3; flex-basis: 100%; overflow-x: auto; }
+  .search { width: auto; flex: 1; } .session-badge .session-text { display: none; } .watchlist { order: 3; flex-basis: 100%; overflow-x: auto; }
   .watchlist button { padding: 0 9px; } .toolbar-actions { margin-left: auto; } .toolbar-actions .refresh-text { display: none; }
   .market-header { padding: 14px; align-items: start; flex-wrap: wrap; } .market-price { font-size: 21px; }
   .demo-badge { font-size: 8px; } .market-ohlc { display: none; }
-  .chart-workspace { min-height: 1180px; } .chart-host { bottom: auto; height: 480px; }
+  .chart-workspace { min-height: 0; padding: 490px 14px 14px; display: flex; flex-direction: column; gap: 12px; } .chart-host, .chart-canvas { bottom: auto !important; height: 480px !important; }
   .chart-legend { left: 14px; gap: 10px; font-size: 8px; }
-  .dashboard { top: 490px; left: 14px; right: 14px; width: auto; max-height: none; }
+  .dashboard, .trend-box, .diagnostic { position: static !important; width: auto !important; max-height: none !important; }
   .dashboard td { padding-top: 6px; padding-bottom: 6px; }
-  .trend-box { top: 975px; left: 14px; right: 14px; bottom: auto; width: auto; }
-  .diagnostic { top: 310px; left: 14px; bottom: auto; width: 240px; }
   .diagnostic .panel-heading { padding: 8px 12px; } .diag-counts { padding: 8px 12px; }
   .chart-tools { top: 442px; bottom: auto; }
   .status-bar { padding: 0 14px; } .status-bar .status-extra { display: none; }

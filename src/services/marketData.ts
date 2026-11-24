@@ -52,3 +52,27 @@ export async function fetchMTF(symbol: string, key: string): Promise<Record<Time
   mtfCache.set(id, { at: Date.now(), value });
   return value;
 }
+export type SymbolMatch = { symbol: string; name: string; exchange: string; type: string; country: string };
+const PRIORITY = ['NASDAQ', 'NYSE', 'NYSE ARCA', 'NYSEARCA', 'CBOE', 'BATS', 'AMEX'];
+export function rankMatches(list: SymbolMatch[]): SymbolMatch[] {
+  const score = (m: SymbolMatch) => { const ex = PRIORITY.indexOf(m.exchange.toUpperCase()); return (ex >= 0 ? 0 : m.country === 'United States' ? 10 : 20) + (/etf/i.test(m.type) ? 0 : 1); };
+  return [...list].sort((a, b) => score(a) - score(b));
+}
+export async function searchSymbols(query: string, apiKey: string, signal?: AbortSignal): Promise<SymbolMatch[]> {
+  const q = query.trim();
+  if (!q || !apiKey.trim()) return [];
+  const params = new URLSearchParams({ symbol: q, outputsize: '12', apikey: apiKey.trim() });
+  const res = await fetch(`https://api.twelvedata.com/symbol_search?${params}`, signal ? { signal } : {});
+  if (!res.ok) throw new Error(`Symbol search returned ${res.status}.`);
+  const json = await res.json();
+  if (!Array.isArray(json.data)) return [];
+  return rankMatches(json.data.map((d: Record<string, string>) => ({ symbol: d['symbol'] ?? '', name: d['instrument_name'] ?? '', exchange: d['exchange'] ?? '', type: d['instrument_type'] ?? '', country: d['country'] ?? '' })).filter((m: SymbolMatch) => m.symbol));
+}
+/** US regular session: 9:30–16:00 America/New_York, Mon–Fri (holidays not tracked). */
+export function isUSMarketOpen(now: Date = new Date()): boolean {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(now).map(p => [p.type, p.value]));
+  if (parts['weekday'] === 'Sat' || parts['weekday'] === 'Sun') return false;
+  const mins = (Number(parts['hour']) % 24) * 60 + Number(parts['minute']);
+  return mins >= 570 && mins < 960;
+}
+export function normalizeSymbol(value: string): string { return value.trim().toUpperCase().replace(/[^A-Z0-9.\-/:]/g, ''); }

@@ -27,3 +27,24 @@ describe('Market data rules', () => {
   });
   it('uses requested interval spacing for demo candles', () => { const bars = generateDemoBars('AXTI', '4h'); expect((bars[1]?.time ?? 0) - (bars[0]?.time ?? 0)).toBe(14400); });
 });
+import { isUSMarketOpen, searchSymbols, rankMatches } from './marketData';
+describe('Search and session rules', () => {
+  it('fetches any non-USDT ticker from Twelve Data (no whitelist)', async () => {
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ values: [{ datetime: '2026-11-20', open: '1', high: '2', low: '0.5', close: '1.5', volume: '1' }] }) }); vi.stubGlobal('fetch', fetcher);
+    const r = await fetchMarketData('COHR', '1D', 'k'); expect(fetcher.mock.calls[0]?.[0]).toContain('symbol=COHR'); expect(r.source).toBe('twelve');
+  });
+  it('calls symbol_search with outputsize 12', async () => {
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: [{ symbol: 'TSLA', instrument_name: 'Tesla', exchange: 'NASDAQ', instrument_type: 'Common Stock', country: 'United States' }] }) }); vi.stubGlobal('fetch', fetcher);
+    const r = await searchSymbols('TSL', 'k'); expect(fetcher.mock.calls[0]?.[0]).toBe('https://api.twelvedata.com/symbol_search?symbol=TSL&outputsize=12&apikey=k'); expect(r[0]?.symbol).toBe('TSLA');
+  });
+  it('ranks US exchanges ahead of foreign listings', () => {
+    const r = rankMatches([{ symbol: 'X', name: '', exchange: 'LSE', type: 'Common Stock', country: 'UK' }, { symbol: 'Y', name: '', exchange: 'NYSE Arca', type: 'ETF', country: 'United States' }]); expect(r[0]?.symbol).toBe('Y');
+  });
+  it('US market open 9:30–16:00 ET weekdays only', () => {
+    expect(isUSMarketOpen(new Date('2026-11-23T14:29:00Z'))).toBe(false); // Mon 9:29 ET
+    expect(isUSMarketOpen(new Date('2026-11-23T14:30:00Z'))).toBe(true);
+    expect(isUSMarketOpen(new Date('2026-11-23T20:59:00Z'))).toBe(true);
+    expect(isUSMarketOpen(new Date('2026-11-23T21:00:00Z'))).toBe(false);
+    expect(isUSMarketOpen(new Date('2026-11-22T15:00:00Z'))).toBe(false); // Sunday
+  });
+});
