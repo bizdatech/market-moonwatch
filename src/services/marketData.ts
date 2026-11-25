@@ -1,6 +1,8 @@
+import type { ApiKeys } from '@/lib/apiKeys';
 export type Timeframe = '15m' | '1h' | '4h' | '1D';
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
-export type MarketResult = { bars: Bar[]; source: 'demo' | 'binance' | 'twelve'; loadedAt: number };
+export type Feed = 'Alpaca Extended' | 'Alpaca RTH' | 'Binance 24/7' | 'Twelve Data Backup' | 'Demo';
+export type MarketResult = { bars: Bar[]; source: 'demo' | 'binance' | 'twelve' | 'alpaca'; loadedAt: number; feed?: Feed };
 export const TIMEFRAMES: Timeframe[] = ['15m', '1h', '4h', '1D'];
 export const MTF_CACHE_MS = 120_000;
 const seconds: Record<Timeframe, number> = { '15m': 900, '1h': 3600, '4h': 14400, '1D': 86400 };
@@ -27,7 +29,7 @@ export async function fetchMarketData(symbol: string, timeframe: Timeframe, apiK
   if (!symbol.endsWith('USDT') && !apiKey.trim()) return { bars: generateDemoBars(symbol, timeframe), source: 'demo', loadedAt: Date.now() };
   const crypto = symbol.endsWith('USDT');
   const query = new URLSearchParams(crypto ? { symbol, interval: timeframe === '1D' ? '1d' : timeframe, limit: '400' } : { symbol, interval: intervals[timeframe], outputsize: '400', apikey: apiKey.trim() });
-  const response = await fetch(`${crypto ? 'https://api.binance.com/api/v3/klines' : 'https://api.twelvedata.com/time_series'}?${query}`, signal ? { signal } : {});
+  const response = await fetch(`${crypto ? 'https://data-api.binance.vision/api/v3/klines' : 'https://api.twelvedata.com/time_series'}?${query}`, signal ? { signal } : {});
   if (!response.ok) throw new Error(`Market provider returned ${response.status}. Try Refresh again.`);
   const json = await response.json();
   let bars: Bar[];
@@ -76,3 +78,62 @@ export function isUSMarketOpen(now: Date = new Date()): boolean {
   return mins >= 570 && mins < 960;
 }
 export function normalizeSymbol(value: string): string { return value.trim().toUpperCase().replace(/[^A-Z0-9.\-/:]/g, ''); }
+
+export type Session = 'pre' | 'rth' | 'post' | 'closed';
+/** US session by ET clock: pre 4:00–9:30, rth 9:30–16:00, post 16:00–20:00 weekdays; otherwise closed. */
+export function usSession(now: Date = new Date()): Session {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(now).map(p => [p.type, p.value]));
+  if (parts['weekday'] === 'Sat' || parts['weekday'] === 'Sun') return 'closed';
+  const m = (Number(parts['hour']) % 24) * 60 + Number(parts['minute']);
+  return m >= 240 && m < 570 ? 'pre' : m >= 570 && m < 960 ? 'rth' : m >= 960 && m < 1200 ? 'post' : 'closed';
+}
+export class ProviderError extends Error { constructor(message: string, public status = 0) { super(message); } }
+const clean = (bars: Bar[]) => { const out = bars.filter(b => [b.time, b.open, b.high, b.low, b.close, b.volume].every(Number.isFinite)).sort((a, b) => a.time - b.time).filter((b, i, all) => i === 0 || b.time !== all[i - 1]?.time); if (!out.length) throw new ProviderError('No candles'); return out; };
+async function getJson(url: string, init: RequestInit = {}) { const r = await fetch(url, init); if (!r.ok) throw new ProviderError(`Provider returned ${r.status}`, r.status); return r.json(); }
+const alpacaTf: Record<Timeframe, string> = { '15m': '15Min', '1h': '1Hour', '4h': '4Hour', '1D': '1Day' };
+export async function fetchAlpaca(symbol: string, tf: Timeframe, keys: ApiKeys, signal?: AbortSignal): Promise<Bar[]> {
+  if (!keys.alpacaId || !keys.alpacaSecret) throw new ProviderError('No Alpaca key');
+  const start = new Date(Date.now() - seconds[tf] * 1000 * 400 * (tf === '1D' ? 1.6 : 4)).toISOString();
+  const q = new URLSearchParams({ timeframe: alpacaTf[tf], limit: '400', feed: 'iex', sort: 'desc', start });
+  const json = await getJson(`https://data.alpaca.markets/v2/stocks/${encodeURIComponent(symbol)}/bars?${q}`, { headers: { 'APCA-API-KEY-ID': keys.alpacaId, 'APCA-API-SECRET-KEY': keys.alpacaSecret }, ...(signal ? { signal } : {}) });
+  if (!Array.isArray(json.bars)) throw new ProviderError('No Alpaca data');
+  return clean(json.bars.map((b: Record<string, number | string>) => ({ time: Date.parse(String(b['t'])) / 1000, open: Number(b['o']), high: Number(b['h']), low: Number(b['l']), close: Number(b['c']), volume: Number(b['v']) })));
+}
+export async function fetchBinance(pair: string, tf: Timeframe, futures = false, signal?: AbortSignal): Promise<Bar[]> {
+  const q = new URLSearchParams({ symbol: pair, interval: tf === '1D' ? '1d' : tf, limit: '400' });
+  const json = await getJson(`${futures ? 'https://fapi.binance.com/fapi/v1/klines' : 'https://data-api.binance.vision/api/v3/klines'}?${q}`, signal ? { signal } : {});
+  if (!Array.isArray(json)) throw new ProviderError('No Binance data');
+  return clean(json.map((r: (string | number)[]) => ({ time: Number(r[0]) / 1000, open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[5]) })));
+}
+async function binanceStock(symbol: string, tf: Timeframe, signal?: AbortSignal) { try { return await fetchBinance(`${symbol}BUSDT`, tf, false, signal); } catch { return fetchBinance(`${symbol}USDT`, tf, true, signal); } }
+async function twelve(symbol: string, tf: Timeframe, keys: ApiKeys, signal?: AbortSignal) { if (!keys.twelve) throw new ProviderError('No Twelve Data key'); return (await fetchMarketData(symbol, tf, keys.twelve, signal)).bars; }
+const hybridCache = new Map<string, { at: number; value: MarketResult }>();
+export const HYBRID_CACHE_MS = 120_000;
+export function clearHybridCache() { hybridCache.clear(); }
+/** Automatic 3-source router: crypto→Binance; US stocks by session with failover. Throws only when every source fails. */
+export async function fetchHybrid(symbol: string, tf: Timeframe, keys: ApiKeys, opts: { force?: boolean; signal?: AbortSignal; now?: Date } = {}): Promise<MarketResult> {
+  const id = `${symbol}_${tf}`; const hit = hybridCache.get(id);
+  if (!opts.force && hit && Date.now() - hit.at < HYBRID_CACHE_MS) return hit.value;
+  const session = usSession(opts.now); const sig = opts.signal;
+  type Step = [Feed, MarketResult['source'], () => Promise<Bar[]>];
+  const alpaca: Step = [session === 'rth' ? 'Alpaca RTH' : 'Alpaca Extended', 'alpaca', () => fetchAlpaca(symbol, tf, keys, sig)];
+  const td: Step = ['Twelve Data Backup', 'twelve', () => twelve(symbol, tf, keys, sig)];
+  const bn: Step = ['Binance 24/7', 'binance', () => binanceStock(symbol, tf, sig)];
+  const chain: Step[] = symbol.endsWith('USDT') ? [['Binance 24/7', 'binance', () => fetchBinance(symbol, tf, false, sig)]] : session === 'closed' ? [bn, alpaca, td] : [alpaca, td, bn];
+  let lastError: unknown = null;
+  for (const [feed, source, run] of chain) {
+    try { const value: MarketResult = { bars: await run(), source, feed, loadedAt: Date.now() }; hybridCache.set(id, { at: Date.now(), value }); return value; }
+    catch (e) { if (sig?.aborted) throw e; lastError = e; }
+  }
+  if (!symbol.endsWith('USDT') && !keys.alpacaId && !keys.twelve) { const value: MarketResult = { bars: generateDemoBars(symbol, tf), source: 'demo', feed: 'Demo', loadedAt: Date.now() }; return value; }
+  throw lastError instanceof Error ? lastError : new ProviderError('All market sources failed');
+}
+/** MTF load: sequential with 250ms stagger so providers never rate-limit. */
+export async function fetchHybridMTF(symbol: string, keys: ApiKeys): Promise<Record<Timeframe, MarketResult>> {
+  const out = {} as Record<Timeframe, MarketResult>;
+  for (const [i, tf] of TIMEFRAMES.entries()) { if (i) await new Promise(r => setTimeout(r, 250)); out[tf] = await fetchHybrid(symbol, tf, keys); }
+  return out;
+}
+/** Live polling allowed: crypto 24/7, US stocks 4:00 AM–8:00 PM ET weekdays (or via Binance feed). */
+export function liveAllowed(symbol: string, feed: Feed | undefined, now: Date = new Date()) { return symbol.endsWith('USDT') || feed === 'Binance 24/7' || usSession(now) !== 'closed'; }
+export const ETF_PAIRS: Record<string, string[]> = { AMAT: ['AMA'], AXTI: ['AXTL', 'AXTU'], INTC: ['INTW'], NVDA: ['NVDX', 'NVDL'], APP: ['APPX'], WDC: ['WDCX'], SPCX: ['SPCH'], TSLA: ['TSLL'], QQQ: ['TQQQ'] };

@@ -3,7 +3,9 @@ import { createChart, ColorType, LineStyle, type UTCTimestamp, type IChartApi } 
 import type { Bar } from '@/services/marketData';
 import type { EngineOutput, Settings } from '@/engine/bizTrendEngine';
 export type ChartCommand = 'in' | 'out' | 'fit' | 'latest';
-export function TradingChart({ bars, engine, settings, chartRef }: { bars: Bar[]; engine: EngineOutput | null; settings: Settings; chartRef: React.RefObject<IChartApi | null> }) {
+export function TradingChart({ bars, engine, settings, chartRef, viewKey = '' }: { bars: Bar[]; engine: EngineOutput | null; settings: Settings; chartRef: React.RefObject<IChartApi | null>; viewKey?: string }) {
+  // Remember zoom/pan per symbol+timeframe so live ticks and refreshes never reset the view.
+  const saved = useRef<{ key: string; range: { from: number; to: number } | null }>({ key: '', range: null });
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -28,7 +30,7 @@ export function TradingChart({ bars, engine, settings, chartRef }: { bars: Bar[]
     candles.setData(bars.map(b => ({ ...b, time: b.time as UTCTimestamp })));
     if (settings.volume) {
       const volume = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'volume', lastValueVisible: false, priceLineVisible: false });
-      volume.priceScale().applyOptions({ scaleMargins: { top: .85, bottom: 0 } });
+      volume.priceScale().applyOptions({ scaleMargins: { top: .82, bottom: 0 } });
       volume.setData(bars.map(b => ({ time: b.time as UTCTimestamp, value: b.volume, color: b.close >= b.open ? up.replace(/,[^,]+\)$/, ',0.28)') : down.replace(/,[^,]+\)$/, ',0.28)') })));
     }
     if (settings.ema) {
@@ -39,7 +41,10 @@ export function TradingChart({ bars, engine, settings, chartRef }: { bars: Bar[]
       long.setData(engine.emas.long.map(b => ({ ...b, time: b.time as UTCTimestamp })));
       slow.setData(engine.emas.slow.map(b => ({ ...b, time: b.time as UTCTimestamp })));
     }
-    if (settings.labels) candles.setMarkers(engine.signals.filter(s => s.kind === 'up').map(s => ({ time: s.time as UTCTimestamp, position: 'belowBar' as const, color: up, shape: 'arrowUp' as const })));
+    if (saved.current.key === viewKey && saved.current.range) chart.timeScale().setVisibleLogicalRange(saved.current.range);
+    saved.current.key = viewKey;
+    chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r) saved.current.range = { from: r.from, to: r.to }; });
+    if (settings.labels) candles.setMarkers(engine.signals.filter(s => s.text === 'BUY ▲').map(s => ({ time: s.time as UTCTimestamp, position: 'belowBar' as const, color: up, shape: 'arrowUp' as const })));
     const ctx = overlay.getContext('2d');
     let frame = 0;
     const draw = () => {
@@ -59,7 +64,7 @@ export function TradingChart({ bars, engine, settings, chartRef }: { bars: Bar[]
         ctx.fillStyle = c; ctx.globalAlpha = zone.retired ? .07 : .13; ctx.fillRect(left, top, right - left, bottom - top);
         ctx.globalAlpha = zone.retired ? .2 : .55; ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.setLineDash([]); ctx.strokeRect(left, top, right - left, bottom - top);
         ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(left, (top + bottom) / 2); ctx.lineTo(right, (top + bottom) / 2); ctx.stroke(); ctx.globalAlpha = 1;
-        if (!zone.retired) { ctx.fillStyle = c; ctx.fillText(zone.kind.toUpperCase(), left + 7, top + 12); }
+        if (!zone.retired) { ctx.fillStyle = c; ctx.fillText(`${zone.kind.toUpperCase()} ${zone.bottom.toFixed(2)} – ${zone.top.toFixed(2)}`, left + 7, top + 12); }
       }
       ctx.globalAlpha = 1; ctx.setLineDash([]);
       if (settings.trendlines) {
@@ -79,9 +84,10 @@ export function TradingChart({ bars, engine, settings, chartRef }: { bars: Bar[]
       if (settings.labels) for (const signal of engine.signals) {
         const px = x(signal.time); const py = y(signal.price);
         if (px === null || py === null) continue;
-        const c = signal.kind === 'up' ? up : signal.kind === 'down' ? down : gold;
-        const tag = signal.text.includes('▲') || signal.text.includes('▼'); const width = ctx.measureText(signal.text).width + 12;
-        const left = Math.min(edge - width - 5, Math.max(5, px - width / 2)); const top = py + (signal.text.includes('TOP') || signal.text.includes('OUT') || signal.text.includes('BREAKOUT') ? -28 : 17);
+        const c = signal.color ?? (signal.kind === 'up' ? up : signal.kind === 'down' ? down : gold);
+        const tag = signal.pill ?? (signal.text.includes('▲') || signal.text.includes('▼')); const width = ctx.measureText(signal.text).width + 12;
+        const above = signal.pos ? signal.pos === 'above' : signal.text.includes('SELL');
+        const left = Math.min(edge - width - 5, Math.max(5, px - width / 2)); const top = py + (above ? -28 : 17);
         if (tag) { ctx.fillStyle = rgb('--background'); ctx.fillRect(left, top - 11, width, 19); ctx.strokeStyle = c; ctx.globalAlpha = .6; ctx.strokeRect(left, top - 11, width, 19); ctx.globalAlpha = 1; }
         ctx.fillStyle = c; ctx.fillText(signal.text, left + 6, top + 1);
       }
@@ -90,6 +96,6 @@ export function TradingChart({ bars, engine, settings, chartRef }: { bars: Bar[]
     frame = requestAnimationFrame(draw);
     const resize = new ResizeObserver(() => chart.applyOptions({ width: element.clientWidth, height: element.clientHeight })); resize.observe(element);
     return () => { cancelAnimationFrame(frame); resize.disconnect(); chartRef.current = null; chart.remove(); };
-  }, [bars, engine, settings, chartRef]);
+  }, [bars, engine, settings, chartRef, viewKey]);
   return <><div className="chart-host" ref={host} aria-label="Interactive candlestick chart" /><canvas className="chart-canvas" ref={canvas} aria-hidden="true" /></>;
 }

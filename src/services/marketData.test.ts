@@ -11,7 +11,7 @@ describe('Market data rules', () => {
   it('routes USDT symbols to Binance with 400 bars and daily interval', async () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => [[1700000000000, '100', '110', '90', '105', '500']] }); vi.stubGlobal('fetch', fetcher);
     const result = await fetchMarketData('BTCUSDT', '1D', '');
-    expect(fetcher.mock.calls[0]?.[0]).toBe('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=400'); expect(result.source).toBe('binance'); expect(result.bars[0]?.time).toBe(1700000000);
+    expect(fetcher.mock.calls[0]?.[0]).toBe('https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1d&limit=400'); expect(result.source).toBe('binance'); expect(result.bars[0]?.time).toBe(1700000000);
   });
   it('maps stock 15m to 15min and reverses newest-first results', async () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ values: [{ datetime: '2026-11-20 15:30:00', open: '10', high: '12', low: '9', close: '11', volume: '10' }, { datetime: '2026-11-20 15:15:00', open: '9', high: '11', low: '8', close: '10', volume: '20' }] }) }); vi.stubGlobal('fetch', fetcher);
