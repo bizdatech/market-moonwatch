@@ -224,7 +224,7 @@ export async function fetchAlpaca(symbol: string, tf: Timeframe, keys: ApiKeys, 
     ...(signal ? { signal } : {}),
   });
   if (!Array.isArray(json.bars)) throw new ProviderError("No Alpaca data");
-  const bars = clean(
+  return clean(
     json.bars.map((b: Record<string, number | string>) => ({
       time: Date.parse(String(b["t"])) / 1000,
       open: Number(b["o"]),
@@ -234,8 +234,6 @@ export async function fetchAlpaca(symbol: string, tf: Timeframe, keys: ApiKeys, 
       volume: Number(b["v"]),
     })),
   );
-  if (bars.length < 120 && keys.twelve) throw new ProviderError("Sparse IEX history, using Twelve Data");
-  return bars;
 }
 export async function fetchBinance(pair: string, tf: Timeframe, futures = false, signal?: AbortSignal): Promise<Bar[]> {
   const q = new URLSearchParams({ symbol: pair, interval: tf === "1D" ? "1d" : tf, limit: "400" });
