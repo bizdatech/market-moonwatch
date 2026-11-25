@@ -56,8 +56,8 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
     .map(z => { const top = z.price + s.srHalfHeightATR * atrL, bottom = z.price - s.srHalfHeightATR * atrL; return { start: z.time, top, bottom, touches: z.touches, tested: z.touches > 1, kind: zoneRole(last.close, { top, bottom }) }; });
 
   // Optional user filter from the code drawer; any error disables it rather than breaking the chart.
-  let filter: ((bar: Bar, state: Record<string, unknown>) => boolean) | null = null;
-  if (s.customFilter.trim()) { try { filter = new Function('bar', 'state', s.customFilter) as typeof filter; } catch { filter = null; } }
+  type Filter = (bar: Bar, state: Record<string, unknown>) => boolean; let filter: Filter | null = null;
+  if (s.customFilter.trim()) { try { filter = new Function('bar', 'state', s.customFilter) as unknown as Filter; } catch { filter = null; } }
   const pass = (i: number, side: 'buy' | 'sell') => { if (!filter) return true; try { return filter(bars[i]!, { side, index: i, mid: midA[i], atr: atr[i], buy: buyA[i], sell: sellA[i] }) !== false; } catch { return true; } };
   // Signals: close crossing TREND buy/sell levels.
   const signals: Signal[] = []; let bullSignal: Point | null = null, bearSignal: Point | null = null, prevBull: Point | null = null, prevBear: Point | null = null, bullIdx = -1, bearIdx = -1;
