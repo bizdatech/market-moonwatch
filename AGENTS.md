@@ -30,7 +30,10 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Trading workspace architecture
-- Keep provider fetching in `src/services/marketData.ts`, invoked only by initial load, ticker/timeframe changes, Refresh, or MTF Load; no network polling.
+- Keep provider fetching in `src/services/marketData.ts`, invoked by initial load, ticker/timeframe changes, Refresh, MTF Load, and the user-selected live interval; live polling pauses in hidden tabs and closed sessions.
 - Keep placeholder indicator structures in `src/engine/bizTrendEngine.ts` so the exact math specification can replace scaffolding without changing the chart UI.
 - Draw custom overlays through chart time/price coordinates on a canvas, with semantic CSS tokens normalized to RGB for lightweight-charts v4 compatibility.
 - User-provided Twelve Data keys and chart settings stay in device storage as explicitly requested; never include keys in logs or source.
+
+- Keep live scheduling in `src/lib/liveRefresh.ts` and update chart series without recreating charts on data refresh so zoom/pan survives.
+- Split comparison charts share the toolbar timeframe and refresh lifecycle, with independent ticker and chart state.
