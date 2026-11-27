@@ -1,7 +1,52 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchMarketData, fetchMTF, generateDemoBars, MTF_CACHE_MS } from './marketData';
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+import { fetchMarketData, fetchMTF, generateDemoBars, MTF_CACHE_MS, fetchAlpaca, liveAllowed, ETF_PAIRS, fetchHybridMTF, clearHybridCache } from './marketData';
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); clearHybridCache(); });
 describe('Market data rules', () => {
+  it('falls back to 400 Twelve Data bars when Alpaca has fewer than 120', async () => {
+    const thin = generateDemoBars('AXTI', '1D').slice(0, 119).map(b => ({ t: new Date(b.time * 1000).toISOString(), o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume }));
+    const full = generateDemoBars('AXTI', '1D').map(b => ({ datetime: new Date(b.time * 1000).toISOString(), open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume }));
+    const fetcher = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ bars: thin }) }).mockResolvedValueOnce({ ok: true, json: async () => ({ values: full }) });
+    vi.stubGlobal('fetch', fetcher);
+    expect(await fetchAlpaca('AXTI', '1D', { alpacaId: 'test', alpacaSecret: 'test', twelve: 'test' })).toHaveLength(400);
+    expect(fetcher.mock.calls[1]?.[0]).toContain('outputsize=400');
+  });
+  it('keeps thin Alpaca candles when Twelve Data fails', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ bars: [{ t: '2026-11-23T14:30:00Z', o: 10, h: 12, l: 9, c: 11, v: 20 }] }) }).mockRejectedValueOnce(new Error('Unavailable'));
+    vi.stubGlobal('fetch', fetcher);
+    const bars = await fetchAlpaca('AMA', '1D', { alpacaId: 'test', alpacaSecret: 'test', twelve: 'test' });
+    expect(bars).toHaveLength(1); expect(bars[0]?.close).toBe(11);
+  });
+  it('does not fall back at 120 Alpaca bars', async () => {
+    const rows = generateDemoBars('AXTI', '1D').slice(0, 120).map(b => ({ t: new Date(b.time * 1000).toISOString(), o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume }));
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ bars: rows }) }); vi.stubGlobal('fetch', fetcher);
+    expect(await fetchAlpaca('AXTI', '1D', { alpacaId: 'test', alpacaSecret: 'test', twelve: 'test' })).toHaveLength(120);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it('rejects missing Alpaca bars', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }));
+    await expect(fetchAlpaca('AXTI', '1D', { alpacaId: 'test', alpacaSecret: 'test', twelve: '' })).rejects.toThrow('No Alpaca data');
+  });
+  it('staggers hybrid MTF requests by 250ms and uses cached rows', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => [[1700000000000, '100', '110', '90', '105', '500']] }); vi.stubGlobal('fetch', fetcher);
+    const keys = { alpacaId: '', alpacaSecret: '', twelve: '' };
+    const pending = fetchHybridMTF('MTFTESTUSDT', keys);
+    await vi.advanceTimersByTimeAsync(0); expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(249); expect(fetcher).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1); expect(fetcher).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(500); await pending; expect(fetcher).toHaveBeenCalledTimes(4);
+    const cached = fetchHybridMTF('MTFTESTUSDT', keys);
+    await vi.advanceTimersByTimeAsync(750); await cached; expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+  it('allows crypto all day and US stocks only in open sessions', () => {
+    expect(liveAllowed('BTCUSDT', 'Binance 24/7', new Date('2026-11-22T15:00:00Z'))).toBe(true);
+    expect(liveAllowed('AXTI', 'Alpaca RTH', new Date('2026-11-22T15:00:00Z'))).toBe(false);
+    expect(liveAllowed('AXTI', 'Alpaca Extended', new Date('2026-11-23T09:00:00Z'))).toBe(true);
+    expect(liveAllowed('AXTI', 'Alpaca Extended', new Date('2026-11-24T01:00:00Z'))).toBe(false);
+  });
+  it('preserves all specified stock and ETF pairings', () => {
+    expect(ETF_PAIRS).toEqual({ AMAT: ['AMA'], AXTI: ['AXTL', 'AXTU'], NVDA: ['NVDX', 'NVDL'], INTC: ['INTW'], APP: ['APPX'], WDC: ['WDCX'], SPCX: ['SPCH'], TSLA: ['TSLL'], QQQ: ['TQQQ'] });
+  });
   it('creates 400 valid ascending candles without an API key', async () => {
     const network = vi.fn(); vi.stubGlobal('fetch', network);
     const result = await fetchMarketData('AXTI', '1D', '');

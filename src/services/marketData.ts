@@ -224,7 +224,7 @@ export async function fetchAlpaca(symbol: string, tf: Timeframe, keys: ApiKeys, 
     ...(signal ? { signal } : {}),
   });
   if (!Array.isArray(json.bars)) throw new ProviderError("No Alpaca data");
-  return clean(
+  const bars = clean(
     json.bars.map((b: Record<string, number | string>) => ({
       time: Date.parse(String(b["t"])) / 1000,
       open: Number(b["o"]),
@@ -234,6 +234,11 @@ export async function fetchAlpaca(symbol: string, tf: Timeframe, keys: ApiKeys, 
       volume: Number(b["v"]),
     })),
   );
+  if (bars.length < 120 && keys.twelve) {
+    try { return await twelve(symbol, tf, keys, signal); }
+    catch { if (signal?.aborted) throw new ProviderError('Request cancelled'); }
+  }
+  return bars;
 }
 export async function fetchBinance(pair: string, tf: Timeframe, futures = false, signal?: AbortSignal): Promise<Bar[]> {
   const q = new URLSearchParams({ symbol: pair, interval: tf === "1D" ? "1d" : tf, limit: "400" });
@@ -316,7 +321,7 @@ export async function fetchHybrid(
   }
   throw lastError instanceof Error ? lastError : new ProviderError("All market sources failed");
 }
-/** MTF load: sequential with 250ms stagger so providers never rate-limit. */
+/** MTF load: sequential with 250ms stagger and cached results to reduce rate-limit pressure. */
 export async function fetchHybridMTF(symbol: string, keys: ApiKeys): Promise<Record<Timeframe, MarketResult>> {
   const out = {} as Record<Timeframe, MarketResult>;
   for (const [i, tf] of TIMEFRAMES.entries()) {
