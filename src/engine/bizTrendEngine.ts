@@ -1,5 +1,4 @@
 import type { Bar } from "@/services/marketData";
-
 export type Settings = {
   apiKey: string;
   zones: boolean;
@@ -42,7 +41,6 @@ export type Settings = {
   warnATR: number;
   customFilter: string;
 };
-
 export const defaultSettings: Settings = {
   apiKey: "",
   zones: true,
@@ -85,21 +83,16 @@ export const defaultSettings: Settings = {
   warnATR: 2.5,
   customFilter: "",
 };
-
 export type ZoneRole = "support" | "resistance" | "inside";
-
 export type Zone = {
   start: number;
-  startIndex?: number;
   top: number;
   bottom: number;
   kind: ZoneRole;
   touches: number;
   tested: boolean;
   retired?: number;
-  retiredIndex?: number;
 };
-
 export type Metric = {
   name: string;
   state: string;
@@ -107,16 +100,8 @@ export type Metric = {
   tone?: "up" | "down" | "gold" | "muted";
   divider?: boolean;
 };
-
 export type Point = { time: number; price: number };
-
-export type TrendRay = {
-  kind: "resistance" | "support";
-  p1: Point & { index: number };
-  p2: Point & { index: number };
-  color: string;
-};
-
+export type TrendRay = { kind: "resistance" | "support"; p1: Point; p2: Point; slope: number; color: string };
 export type Signal = {
   time: number;
   price: number;
@@ -126,7 +111,6 @@ export type Signal = {
   pos?: "above" | "below";
   pill?: boolean;
 };
-
 export type EngineOutput = {
   price: number;
   change: number;
@@ -143,7 +127,7 @@ export type EngineOutput = {
   upper: { time: number; value: number }[];
   lower: { time: number; value: number }[];
   midLast: number;
-  fib: { time: number; startIndex?: number; ratio: number; price: number }[];
+  fib: { time: number; ratio: number; price: number }[];
   signals: Signal[];
   buy: number;
   sell: number;
@@ -153,49 +137,25 @@ export type EngineOutput = {
 };
 
 export const emaArr = (v: number[], p: number) => {
-  const k = 2 / (Math.max(1, p) + 1);
+  const k = 2 / (p + 1);
   const out: number[] = [];
-  for (let i = 0; i < v.length; i++) {
-    const x = v[i]!;
-    out.push(i === 0 ? x : out[i - 1]! + k * (x - out[i - 1]!));
-  }
+  v.forEach((x, i) => out.push(i === 0 ? x : out[i - 1]! + k * (x - out[i - 1]!)));
   return out;
 };
-
 const rma = (v: number[], p: number) => {
-  const period = Math.max(1, p);
   const out: number[] = [];
-  for (let i = 0; i < v.length; i++) {
-    const x = v[i]!;
-    out.push(i === 0 ? x : out[i - 1]! + (x - out[i - 1]!) / period);
-  }
+  v.forEach((x, i) => out.push(i === 0 ? x : out[i - 1]! + (x - out[i - 1]!) / p));
   return out;
 };
-
 const sma = (v: number[], i: number, p: number) => {
-  const start = Math.max(0, i - Math.max(1, p) + 1);
-  let sum = 0;
-  let count = 0;
-  for (let k = start; k <= i && k < v.length; k++) {
-    sum += v[k]!;
-    count++;
-  }
-  return count ? sum / count : 0;
+  const s = v.slice(Math.max(0, i - p + 1), i + 1);
+  return s.reduce((a, b) => a + b, 0) / (s.length || 1);
 };
-
 const std = (v: number[], i: number, p: number) => {
   const m = sma(v, i, p);
-  const start = Math.max(0, i - Math.max(1, p) + 1);
-  let sumSq = 0;
-  let count = 0;
-  for (let k = start; k <= i && k < v.length; k++) {
-    const d = v[k]! - m;
-    sumSq += d * d;
-    count++;
-  }
-  return Math.sqrt(count ? sumSq / count : 0);
+  const s = v.slice(Math.max(0, i - p + 1), i + 1);
+  return Math.sqrt(s.reduce((a, b) => a + (b - m) ** 2, 0) / (s.length || 1));
 };
-
 export const atrArr = (bars: Bar[], p: number) =>
   rma(
     bars.map((b, i) => {
@@ -204,23 +164,21 @@ export const atrArr = (bars: Bar[], p: number) =>
     }),
     p,
   );
-
 const isPivot = (bars: Bar[], i: number, n: number, hi: boolean) => {
-  if (i - n < 0 || i + n >= bars.length) return false;
   const v = hi ? bars[i]!.high : bars[i]!.low;
   for (let j = i - n; j <= i + n; j++) {
-    if (j === i) continue;
+    if (j === i || j < 0 || j >= bars.length) {
+      if (j < 0 || j >= bars.length) return false;
+      continue;
+    }
     const w = hi ? bars[j]!.high : bars[j]!.low;
     if (hi ? w > v : w < v) return false;
   }
   return true;
 };
-
 export const zoneRole = (close: number, z: { top: number; bottom: number }): ZoneRole =>
   close > z.top ? "support" : close < z.bottom ? "resistance" : "inside";
-
 export const grade = (cf: number) => (cf >= 9 ? "A+" : cf >= 7 ? "A" : cf >= 5 ? "B" : cf >= 3 ? "C" : "D");
-
 export function verdict(bull: number, bear: number, squeeze: boolean, adx: number, thr: number, minCf = 7) {
   const adxTrending = adx > thr;
   if (bull >= minCf && bull - bear >= 3) return "✓ HIGH CONFIDENCE LONG";
@@ -238,64 +196,45 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
   const last = bars.at(-1);
   const previous = bars.at(-2);
   if (!last || !previous || n < 3) return null;
-
-  const L = n - 1;
   const close = bars.map((b) => b.close);
-  const volsAll = bars.map((b) => b.volume);
-
+  const L = n - 1;
   const atr = atrArr(bars, 14);
-  const atrL = atr[L]! || Math.max(last.high - last.low, last.close * 0.01);
-
+  const atrL = atr[L]!;
   const midA = emaArr(emaArr(close, s.len), s.len);
-  const mid = bars.map((b, i) => ({
-    time: b.time,
-    value: midA[i]!,
-    rising: i > 0 ? midA[i]! > midA[i - 1]! : true,
-  }));
+  const mid = bars.map((b, i) => ({ time: b.time, value: midA[i]!, rising: i > 0 ? midA[i]! > midA[i - 1]! : true }));
   const upper = bars.map((b, i) => ({ time: b.time, value: midA[i]! + s.bandMult * atr[i]! }));
   const lower = bars.map((b, i) => ({ time: b.time, value: midA[i]! - s.bandMult * atr[i]! }));
-
   const aMidA = emaArr(emaArr(close, 26), 26);
   const buyA = aMidA.map((m, i) => m + atr[i]! * s.arrowMult * s.sigLevel);
   const sellA = aMidA.map((m, i) => m - atr[i]! * s.arrowMult * s.sigLevel);
-
-  const ef = emaArr(close, s.emaFast);
-  const es = emaArr(close, s.emaSlow);
-  const el = emaArr(close, s.emaLong);
+  const ef = emaArr(close, s.emaFast),
+    es = emaArr(close, s.emaSlow),
+    el = emaArr(close, s.emaLong);
   const series = (a: number[]) => bars.map((b, i) => ({ time: b.time, value: a[i]! }));
-
   const rising = mid[L]!.rising;
   const trend = rising ? "UPTREND" : "DOWNTREND";
 
-  // 1. Biz S/R Zones from swing pivots, merged by ATR distance (preserving bar index for scroll stability)
-  const zLen = Math.max(2, Math.min(s.swingLength, Math.floor((n - 2) / 3)));
-  const rawZones: { time: number; startIndex: number; price: number; touches: number }[] = [];
-  for (let i = zLen; i < n - zLen; i++) {
-    for (const hi of [true, false]) {
-      if (isPivot(bars, i, zLen, hi)) {
+  // Zones from swing pivots, merged by ATR distance.
+  const raw: { time: number; price: number; touches: number }[] = [];
+  for (let i = s.swingLength; i < n - s.swingLength; i++)
+    for (const hi of [true, false])
+      if (isPivot(bars, i, s.swingLength, hi)) {
         const p = hi ? bars[i]!.high : bars[i]!.low;
-        const hit = rawZones.find((z) => Math.abs(z.price - p) <= s.srMergeATR * atrL);
+        const hit = raw.find((z) => Math.abs(z.price - p) <= s.srMergeATR * atrL);
         if (hit) {
           hit.price = (hit.price * hit.touches + p) / (hit.touches + 1);
           hit.touches++;
-        } else {
-          rawZones.push({ time: bars[i]!.time, startIndex: i, price: p, touches: 1 });
-        }
+        } else raw.push({ time: bars[i]!.time, price: p, touches: 1 });
       }
-    }
-  }
-  const qualified = rawZones.filter((z) => z.touches >= s.srMinTouches);
-  const zoneSource = qualified.length > 0 ? qualified : rawZones;
-  const zones: Zone[] = zoneSource
+  const zones: Zone[] = raw
+    .filter((z) => z.touches >= s.srMinTouches)
     .sort((a, b) => b.time - a.time)
     .slice(0, s.srMaxZones)
     .map((z) => {
-      const half = s.srHalfHeightATR * atrL;
-      const top = z.price + half;
-      const bottom = z.price - half;
+      const top = z.price + s.srHalfHeightATR * atrL,
+        bottom = z.price - s.srHalfHeightATR * atrL;
       return {
         start: z.time,
-        startIndex: z.startIndex,
         top,
         bottom,
         touches: z.touches,
@@ -304,29 +243,45 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
       };
     });
 
-  // 2. Diagonal Pivot Trendlines (crimson resistance ray + olive/gold support ray)
+  // Diagonal Pivot Trendlines (crimson resistance ray + olive/gold support ray).
   const diagLines: TrendRay[] = [];
   if (s.trendlines) {
-    const pLen = Math.max(3, Math.min(s.swingLength, Math.floor((n - 2) / 4)));
-    const pivHi: { index: number; time: number; price: number }[] = [];
-    const pivLo: { index: number; time: number; price: number }[] = [];
+    const pLen = Math.max(3, s.swingLength);
+    const pivHi: { i: number; time: number; price: number }[] = [];
+    const pivLo: { i: number; time: number; price: number }[] = [];
     for (let i = pLen; i < n - pLen; i++) {
-      if (isPivot(bars, i, pLen, true)) pivHi.push({ index: i, time: bars[i]!.time, price: bars[i]!.high });
-      if (isPivot(bars, i, pLen, false)) pivLo.push({ index: i, time: bars[i]!.time, price: bars[i]!.low });
+      if (isPivot(bars, i, pLen, true)) pivHi.push({ i, time: bars[i]!.time, price: bars[i]!.high });
+      if (isPivot(bars, i, pLen, false)) pivLo.push({ i, time: bars[i]!.time, price: bars[i]!.low });
     }
     if (pivHi.length >= 2) {
-      const p1 = pivHi.at(-2)!;
-      const p2 = pivHi.at(-1)!;
-      if (p2.index > p1.index) diagLines.push({ kind: "resistance", p1, p2, color: "#c2185b" });
+      const p1 = pivHi.at(-2)!,
+        p2 = pivHi.at(-1)!;
+      const dt = p2.time - p1.time;
+      if (dt > 0)
+        diagLines.push({
+          kind: "resistance",
+          p1: { time: p1.time, price: p1.price },
+          p2: { time: p2.time, price: p2.price },
+          slope: (p2.price - p1.price) / dt,
+          color: "#c2185b",
+        });
     }
     if (pivLo.length >= 2) {
-      const p1 = pivLo.at(-2)!;
-      const p2 = pivLo.at(-1)!;
-      if (p2.index > p1.index) diagLines.push({ kind: "support", p1, p2, color: "#827717" });
+      const p1 = pivLo.at(-2)!,
+        p2 = pivLo.at(-1)!;
+      const dt = p2.time - p1.time;
+      if (dt > 0)
+        diagLines.push({
+          kind: "support",
+          p1: { time: p1.time, price: p1.price },
+          p2: { time: p2.time, price: p2.price },
+          slope: (p2.price - p1.price) / dt,
+          color: "#827717",
+        });
     }
   }
 
-  // 3. Optional user filter from the Pine/Code drawer
+  // Optional user filter from the code drawer; any error disables it rather than breaking the chart.
   type Filter = (bar: Bar, state: Record<string, unknown>) => boolean;
   let filter: Filter | null = null;
   if (s.customFilter.trim()) {
@@ -344,31 +299,36 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
       return true;
     }
   };
-
-  // 4. BUY / SELL arrow crosses
+  // Signals: close crossing TREND buy/sell levels.
   const signals: Signal[] = [];
-  let bullSignal: Point | null = null;
-  let bearSignal: Point | null = null;
-  let bullIdx = -1;
-  let bearIdx = -1;
+  let bullSignal: Point | null = null,
+    bearSignal: Point | null = null,
+    prevBull: Point | null = null,
+    prevBear: Point | null = null,
+    bullIdx = -1,
+    bearIdx = -1;
   for (let i = 1; i < n; i++) {
     if (close[i - 1]! <= buyA[i - 1]! && close[i]! > buyA[i]! && pass(i, "buy")) {
+      prevBull = bullSignal;
       bullSignal = { time: bars[i]!.time, price: bars[i]!.low };
       bullIdx = i;
       signals.push({ ...bullSignal, text: "BUY ▲", kind: "up" });
     }
     if (close[i - 1]! >= sellA[i - 1]! && close[i]! < sellA[i]! && pass(i, "sell")) {
+      prevBear = bearSignal;
       bearSignal = { time: bars[i]!.time, price: bars[i]!.high };
       bearIdx = i;
       signals.push({ ...bearSignal, text: "SELL ▼", kind: "down" });
     }
   }
 
-  // 5. TOP / BOT reversal markers (O(N), zero array slicing)
+  // Reversal, institutional volume, breakout/retest and trend-flip labels.
   const zh = s.chineseLabels;
-  const P = Math.max(2, s.pivLen);
-  for (let p = P; p < n - P; p++) {
-    if (isPivot(bars, p, P, true) && bars[p]!.high > upper[p]!.value) {
+  const P = s.pivLen;
+  const volsAll = bars.map((b) => b.volume);
+  for (let i = 2 * P; i < n; i++) {
+    const p = i - P;
+    if (isPivot(bars.slice(0, i + 1), p, P, true) && bars[p]!.high > upper[p]!.value)
       signals.push({
         time: bars[p]!.time,
         price: bars[p]!.high,
@@ -377,8 +337,7 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
         color: "#00e5ff",
         pos: "above",
       });
-    }
-    if (isPivot(bars, p, P, false) && bars[p]!.low < lower[p]!.value) {
+    if (isPivot(bars.slice(0, i + 1), p, P, false) && bars[p]!.low < lower[p]!.value)
       signals.push({
         time: bars[p]!.time,
         price: bars[p]!.low,
@@ -387,46 +346,27 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
         color: "#ff5252",
         pos: "below",
       });
-    }
   }
-
-  // 6. Institutional volume (>70% close-strength filter), breakouts, retests, and trend flips
-  let brkLevel = 0;
-  let brkDir = 0;
-  let brkIdx = -99;
+  let brkLevel = 0,
+    brkDir = 0,
+    brkIdx = -99;
   for (let i = 21; i < n; i++) {
     const b = bars[i]!;
     const avg = sma(volsAll, i - 1, 20);
-    const rng = b.high - b.low;
-    if (avg > 0 && rng > 0 && b.volume > s.volMult * avg) {
-      if ((b.close - b.low) / rng > 0.7) {
-        signals.push({
-          time: b.time,
-          price: b.low,
-          text: zh ? "机构进" : "INST IN",
-          kind: "gold",
-          color: "#e040fb",
-          pos: "below",
-        });
-      } else if ((b.high - b.close) / rng > 0.7) {
-        signals.push({
-          time: b.time,
-          price: b.high,
-          text: zh ? "机构出" : "INST OUT",
-          kind: "gold",
-          color: "#e040fb",
-          pos: "above",
-        });
-      }
+    if (avg > 0 && b.volume > s.volMult * avg) {
+      const upBar = b.close >= b.open;
+      signals.push({
+        time: b.time,
+        price: upBar ? b.low : b.high,
+        text: upBar ? (zh ? "机构进" : "INST IN") : zh ? "机构出" : "INST OUT",
+        kind: "gold",
+        color: "#e040fb",
+        pos: upBar ? "below" : "above",
+      });
     }
-
-    let hi = -Infinity;
-    let lw = Infinity;
-    for (let k = i - 20; k < i; k++) {
-      if (bars[k]!.high > hi) hi = bars[k]!.high;
-      if (bars[k]!.low < lw) lw = bars[k]!.low;
-    }
-
+    const win = bars.slice(i - 20, i);
+    const hi = Math.max(...win.map((x) => x.high)),
+      lw = Math.min(...win.map((x) => x.low));
     const stretched = Math.abs(b.close - midA[i]!) > s.warnATR * atr[i]!;
     if (b.close > hi && close[i - 1]! <= hi && brkDir !== 1) {
       brkLevel = hi;
@@ -459,33 +399,25 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
       signals.push({ time: b.time, price: b.high, text: "RETEST ▼", kind: "down", pos: "above", pill: true });
       brkIdx = -99;
     }
-
-    if (mid[i]!.rising !== mid[i - 1]!.rising) {
+    if (mid[i]!.rising !== mid[i - 1]!.rising)
       signals.push(
         mid[i]!.rising
           ? { time: b.time, price: b.low, text: "UPTREND ▲", kind: "up", pos: "below", pill: true }
           : { time: b.time, price: b.high, text: "DOWNTREND ▼", kind: "down", pos: "above", pill: true },
       );
-    }
   }
-
-  // 7. Auto Fibonacci on latest confirmed trend swing
+  // Fibonacci on latest confirmed trend swing.
   const fib: EngineOutput["fib"] = [];
-  const T = Math.max(2, Math.min(s.trendSwingLen, Math.floor((n - 2) / 3)));
-  let pi = -1;
-  for (let i = n - 1 - T; i >= T; i--) {
-    if (isPivot(bars, i, T, !rising)) {
-      pi = i;
-      break;
-    }
-  }
+  const T = s.trendSwingLen;
+  const pivotIdx = (hi: boolean) => {
+    for (let i = n - 1 - T; i >= T; i--) if (isPivot(bars, i, T, hi)) return i;
+    return -1;
+  };
+  const pi = pivotIdx(!rising);
   if (pi >= 0) {
+    const after = bars.slice(pi);
     const anchor = rising ? bars[pi]!.low : bars[pi]!.high;
-    let ext = anchor;
-    for (let k = pi; k < n; k++) {
-      if (rising && bars[k]!.high > ext) ext = bars[k]!.high;
-      if (!rising && bars[k]!.low < ext) ext = bars[k]!.low;
-    }
+    const ext = rising ? Math.max(...after.map((b) => b.high)) : Math.min(...after.map((b) => b.low));
     const range = Math.abs(ext - anchor);
     const ratios = (
       [
@@ -498,38 +430,31 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
     )
       .filter((r) => r[1])
       .map((r) => r[0]);
-    for (const r of ratios) {
-      fib.push({
-        time: bars[pi]!.time,
-        startIndex: pi,
-        ratio: r,
-        price: rising ? ext - range * r : ext + range * r,
-      });
-    }
+    for (const r of ratios)
+      fib.push({ time: bars[pi]!.time, ratio: r, price: rising ? ext - range * r : ext + range * r });
   }
 
-  // 8. Dashboard Indicators & Confluence Scoring
+  // Indicators.
   const ch = close.map((c, i) => (i ? c - close[i - 1]! : 0));
   const g = rma(
-    ch.map((x) => Math.max(x, 0)),
-    s.rsiLength,
-  );
-  const lo = rma(
-    ch.map((x) => Math.max(-x, 0)),
-    s.rsiLength,
-  );
+      ch.map((x) => Math.max(x, 0)),
+      s.rsiLength,
+    ),
+    lo = rma(
+      ch.map((x) => Math.max(-x, 0)),
+      s.rsiLength,
+    );
   const rsi = lo[L] === 0 ? 100 : 100 - 100 / (1 + g[L]! / lo[L]!);
-
   const pdm = bars.map((b, i) => {
     if (!i) return 0;
-    const u = b.high - bars[i - 1]!.high;
-    const d = bars[i - 1]!.low - b.low;
+    const u = b.high - bars[i - 1]!.high,
+      d = bars[i - 1]!.low - b.low;
     return u > d && u > 0 ? u : 0;
   });
   const mdm = bars.map((b, i) => {
     if (!i) return 0;
-    const u = b.high - bars[i - 1]!.high;
-    const d = bars[i - 1]!.low - b.low;
+    const u = b.high - bars[i - 1]!.high,
+      d = bars[i - 1]!.low - b.low;
     return d > u && d > 0 ? d : 0;
   });
   const atrA = atrArr(bars, s.adxLength);
@@ -539,27 +464,19 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
     pdi.map((p, i) => (100 * Math.abs(p - mdi[i]!)) / (p + mdi[i]! || 1)),
     s.adxLength,
   )[L]!;
-
   const atrS = atrArr(bars, s.squeezeLength);
   const sqzAt = (i: number) => 2 * std(close, i, s.squeezeLength) < 1.5 * atrS[i]!;
   const squeeze = sqzAt(L);
   const released = !squeeze && sqzAt(L - 1);
-
   const mom = close[L]! - close[Math.max(0, L - s.momentumLength)]!;
-  const relVol = volsAll[L]! / (sma(volsAll, L - 1, s.relativeVolumeLength) || 1);
-
-  let hh = -Infinity;
-  let ll = Infinity;
-  for (let k = Math.max(0, L - 20); k < L; k++) {
-    if (bars[k]!.high > hh) hh = bars[k]!.high;
-    if (bars[k]!.low < ll) ll = bars[k]!.low;
-  }
-
+  const vols = bars.map((b) => b.volume);
+  const relVol = vols[L]! / (sma(vols, L - 1, s.relativeVolumeLength) || 1);
+  const hh = Math.max(...bars.slice(Math.max(0, L - 20), L).map((b) => b.high)),
+    ll = Math.min(...bars.slice(Math.max(0, L - 20), L).map((b) => b.low));
   const engulfUp = last.close > last.open && previous.close < previous.open && last.close >= previous.open;
   const engulfDn = last.close < last.open && previous.close > previous.open && last.close <= previous.open;
   const near = (role: ZoneRole) =>
     zones.some((z) => z.kind === role && Math.abs((role === "support" ? z.top : z.bottom) - last.close) <= 2 * atrL);
-
   const bullF: [string, boolean][] = [
     ["SUP", near("support")],
     ["BRK", last.close > hh],
@@ -584,9 +501,8 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
     ["ADX", adx > s.adxThreshold && mdi[L]! > pdi[L]!],
     ["SQZ", released && mom < 0],
   ];
-
-  const bull = bullF.filter((f) => f[1]).length;
-  const bear = bearF.filter((f) => f[1]).length;
+  const bull = bullF.filter((f) => f[1]).length,
+    bear = bearF.filter((f) => f[1]).length;
   const vrd = verdict(bull, bear, squeeze, adx, s.adxThreshold, s.minConfluence);
   const momChecks = [mom > 0, rsi > 50, ef[L]! > es[L]!, last.close > midA[L]!];
   const momBullCount = momChecks.filter(Boolean).length;
@@ -598,7 +514,6 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
       : vrd.includes("SQUEEZE")
         ? ("gold" as const)
         : ("muted" as const);
-
   const lastSig =
     bullIdx >= bearIdx
       ? bullIdx >= 0
@@ -607,10 +522,9 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
       : { s: "SELL ▼", i: bearIdx, t: "down" as const };
   const lead = lastSig?.t === "down" ? bearF : bullF;
   const midL = midA[L]!;
-  const buy = buyA[L]!;
-  const sell = sellA[L]!;
+  const buy = buyA[L]!,
+    sell = sellA[L]!;
   const inside = zones.find((z) => z.kind === "inside");
-
   const metrics: Metric[] = [
     {
       name: "PRICE POSITION",
@@ -711,10 +625,9 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
       tone: rising ? "up" : "down",
     },
   ];
-
   return {
     price: last.close,
-    change: previous.close ? ((last.close - previous.close) / previous.close) * 100 : 0,
+    change: ((last.close - previous.close) / previous.close) * 100,
     trend,
     metrics,
     zones,
@@ -729,7 +642,7 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
     buy,
     sell,
     aMid: aMidA[L]!,
-    oldBuy: bullSignal,
-    oldSell: bearSignal,
+    oldBuy: prevBull ?? bullSignal,
+    oldSell: prevBear ?? bearSignal,
   };
 }
