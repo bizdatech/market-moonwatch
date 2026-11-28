@@ -37,3 +37,5 @@ use the editor.
 
 - Keep live scheduling in `src/lib/liveRefresh.ts` and update chart series without recreating charts on data refresh so zoom/pan survives.
 - Split comparison charts share the toolbar timeframe and refresh lifecycle, with independent ticker and chart state.
+
+- US stock tickers route only to Alpaca and Twelve Data; Binance is used only for symbols ending in USDT, because same-named crypto tokens (e.g. AXTI) load unrelated charts.

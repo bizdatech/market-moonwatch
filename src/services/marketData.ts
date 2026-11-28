@@ -21,6 +21,19 @@ const bases: Record<string, number> = {
   APP: 348.6,
   NVDA: 145.7,
   QQQ: 573.2,
+  TSLA: 345,
+  WDC: 70,
+  AMA: 30,
+  AXTL: 18,
+  AXTU: 18,
+  NVDX: 19,
+  NVDL: 60,
+  INTW: 30,
+  APPX: 40,
+  WDCX: 30,
+  SPCH: 25,
+  TSLL: 18,
+  TQQQ: 80,
   BTCUSDT: 96500,
 };
 export function generateDemoBars(symbol: string, timeframe: Timeframe): Bar[] {
@@ -49,6 +62,12 @@ export function generateDemoBars(symbol: string, timeframe: Timeframe): Bar[] {
       volume: Math.round((100000 + random() * 450000) * (i % 47 === 0 ? 4 : 1)),
     };
   });
+}
+/** Twelve Data sends "YYYY-MM-DD" or "YYYY-MM-DD HH:mm:ss" (UTC); full ISO strings pass through. */
+export function parseProviderTime(value: string): number {
+  const t = value.trim().replace(" ", "T");
+  const iso = /Z$|[+-]\d\d:?\d\d$/.test(t) ? t : t.includes("T") ? `${t}Z` : `${t}T00:00:00Z`;
+  return Date.parse(iso) / 1000;
 }
 export async function fetchMarketData(
   symbol: string,
@@ -85,10 +104,7 @@ export async function fetchMarketData(
     if (!Array.isArray(json.values)) throw new Error(json.message ?? "No stock data returned. Check your API key.");
     bars = json.values
       .map((row: Record<string, string>) => ({
-        time:
-          Date.parse(
-            (row["datetime"] ?? "").replace(" ", "T") + ((row["datetime"] ?? "").includes(":") ? "Z" : "T00:00:00Z"),
-          ) / 1000,
+        time: parseProviderTime(row["datetime"] ?? ""),
         open: Number(row["open"]),
         high: Number(row["high"]),
         low: Number(row["low"]),
@@ -258,13 +274,6 @@ export async function fetchBinance(pair: string, tf: Timeframe, futures = false,
     })),
   );
 }
-async function binanceStock(symbol: string, tf: Timeframe, signal?: AbortSignal) {
-  try {
-    return await fetchBinance(`${symbol}BUSDT`, tf, false, signal);
-  } catch {
-    return fetchBinance(`${symbol}USDT`, tf, true, signal);
-  }
-}
 async function twelve(symbol: string, tf: Timeframe, keys: ApiKeys, signal?: AbortSignal) {
   if (!keys.twelve) throw new ProviderError("No Twelve Data key");
   return (await fetchMarketData(symbol, tf, keys.twelve, signal)).bars;
@@ -293,12 +302,10 @@ export async function fetchHybrid(
     () => fetchAlpaca(symbol, tf, keys, sig),
   ];
   const td: Step = ["Twelve Data Backup", "twelve", () => twelve(symbol, tf, keys, sig)];
-  const bn: Step = ["Binance 24/7", "binance", () => binanceStock(symbol, tf, sig)];
+  // Stocks never query Binance: same-named crypto tokens (e.g. AXTI) would load an unrelated chart.
   const chain: Step[] = symbol.endsWith("USDT")
     ? [["Binance 24/7", "binance", () => fetchBinance(symbol, tf, false, sig)]]
-    : session === "closed"
-      ? [bn, alpaca, td]
-      : [alpaca, td, bn];
+    : [alpaca, td];
   let lastError: unknown = null;
   for (const [feed, source, run] of chain) {
     try {

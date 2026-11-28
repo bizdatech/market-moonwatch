@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchMarketData, fetchMTF, generateDemoBars, MTF_CACHE_MS, fetchAlpaca, liveAllowed, ETF_PAIRS, fetchHybridMTF, clearHybridCache } from './marketData';
+import { fetchMarketData, fetchMTF, generateDemoBars, MTF_CACHE_MS, fetchAlpaca, liveAllowed, ETF_PAIRS, fetchHybridMTF, clearHybridCache, fetchHybrid } from './marketData';
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); clearHybridCache(); });
 describe('Market data rules', () => {
+  it('never loads Binance crypto for a US stock ticker, even when the market is closed', async () => {
+    const fetcher = vi.fn().mockRejectedValue(new Error('down')); vi.stubGlobal('fetch', fetcher);
+    await expect(fetchHybrid('AXTI', '1D', { alpacaId: 'a', alpacaSecret: 'b', twelve: 't' }, { force: true, now: new Date('2026-11-28T12:00:00Z') })).rejects.toBeTruthy();
+    expect(fetcher.mock.calls.some(c => String(c[0]).includes('binance'))).toBe(false);
+  });
   it('falls back to 400 Twelve Data bars when Alpaca has fewer than 120', async () => {
     const thin = generateDemoBars('AXTI', '1D').slice(0, 119).map(b => ({ t: new Date(b.time * 1000).toISOString(), o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume }));
     const full = generateDemoBars('AXTI', '1D').map(b => ({ datetime: new Date(b.time * 1000).toISOString(), open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume }));
