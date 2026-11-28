@@ -39,3 +39,4 @@ use the editor.
 - Split comparison charts share the toolbar timeframe and refresh lifecycle, with independent ticker and chart state.
 
 - US stock tickers route only to Alpaca and Twelve Data; Binance is used only for symbols ending in USDT, because same-named crypto tokens (e.g. AXTI) load unrelated charts.
+- Paired leveraged ETFs (from ETF_PAIRS) prefer Twelve Data, then Alpaca, because Alpaca's free IEX feed shows stale prices for thinly traded ETFs.

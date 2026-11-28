@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchMarketData, fetchMTF, generateDemoBars, MTF_CACHE_MS, fetchAlpaca, liveAllowed, ETF_PAIRS, fetchHybridMTF, clearHybridCache, fetchHybrid } from './marketData';
+import { fetchMarketData, fetchMTF, generateDemoBars, MTF_CACHE_MS, fetchAlpaca, liveAllowed, ETF_PAIRS, fetchHybridMTF, clearHybridCache, fetchHybrid, isLeveragedETF } from './marketData';
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); clearHybridCache(); });
 describe('Market data rules', () => {
+  it('routes paired 2x ETFs to Twelve Data first and regular stocks to Alpaca', async () => {
+    expect(isLeveragedETF('AMA')).toBe(true); expect(isLeveragedETF('AMAT')).toBe(false);
+    const fetcher = vi.fn().mockResolvedValue({ ok: false, status: 500, json: async () => ({}) }); vi.stubGlobal('fetch', fetcher);
+    const keys = { alpacaId: 'a', alpacaSecret: 'b', twelve: 't' };
+    await fetchHybrid('AMA', '1D', keys).catch(() => {});
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain('twelvedata');
+    fetcher.mockClear(); await fetchHybrid('NVDA', '1D', keys).catch(() => {});
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain('alpaca');
+  });
   it('never loads Binance crypto for a US stock ticker, even when the market is closed', async () => {
     const fetcher = vi.fn().mockRejectedValue(new Error('down')); vi.stubGlobal('fetch', fetcher);
     await expect(fetchHybrid('AXTI', '1D', { alpacaId: 'a', alpacaSecret: 'b', twelve: 't' }, { force: true, now: new Date('2026-11-28T12:00:00Z') })).rejects.toBeTruthy();

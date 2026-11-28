@@ -1,7 +1,7 @@
 import type { ApiKeys } from "@/lib/apiKeys";
 export type Timeframe = "15m" | "1h" | "4h" | "1D";
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
-export type Feed = "Alpaca Extended" | "Alpaca RTH" | "Binance 24/7" | "Twelve Data Backup" | "Demo";
+export type Feed = "Alpaca Extended" | "Alpaca RTH" | "Binance 24/7" | "Twelve Data Backup" | "Twelve Data (ETF)" | "Demo";
 export type MarketResult = {
   bars: Bar[];
   source: "demo" | "binance" | "twelve" | "alpaca";
@@ -305,7 +305,9 @@ export async function fetchHybrid(
   // Stocks never query Binance: same-named crypto tokens (e.g. AXTI) would load an unrelated chart.
   const chain: Step[] = symbol.endsWith("USDT")
     ? [["Binance 24/7", "binance", () => fetchBinance(symbol, tf, false, sig)]]
-    : [alpaca, td];
+    : isLeveragedETF(symbol) && keys.twelve
+      ? [["Twelve Data (ETF)", "twelve", () => twelve(symbol, tf, keys, sig)], alpaca]
+      : [alpaca, td];
   let lastError: unknown = null;
   for (const [feed, source, run] of chain) {
     try {
@@ -352,3 +354,8 @@ export const ETF_PAIRS: Record<string, string[]> = {
   TSLA: ["TSLL"],
   QQQ: ["TQQQ"],
 };
+
+/** Paired leveraged ETFs trade too thinly for Alpaca's free IEX feed, so they prefer Twelve Data's consolidated prices. */
+export function isLeveragedETF(symbol: string) {
+  return Object.values(ETF_PAIRS).some((list) => list.includes(symbol));
+}
