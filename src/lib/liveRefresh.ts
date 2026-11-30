@@ -1,3 +1,7 @@
+import { isLeveragedETF, liveAllowed, type Feed } from '@/services/marketData';
+export function mainAutoRefreshAllowed(symbol: string, feed: Feed | undefined, now = new Date()) {
+  return !isLeveragedETF(symbol) && feed !== 'Demo' && !feed?.startsWith('Twelve Data') && liveAllowed(symbol, feed, now);
+}
 export const LIVE_INTERVALS = [0, 5, 15, 30] as const;
 export type LiveInterval = typeof LIVE_INTERVALS[number];
 export const LIVE_STORAGE = 'biz_live_interval';

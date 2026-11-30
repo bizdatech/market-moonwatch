@@ -1,5 +1,6 @@
 import type { ApiKeys } from "@/lib/apiKeys";
-export type Timeframe = "15m" | "1h" | "4h" | "1D";
+import { recordTwelveRequest } from "@/lib/twelveQuota";
+export type Timeframe = "15m" | "1h" | "2h" | "3h" | "4h" | "1D";
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
 export type Feed = "Alpaca Extended" | "Alpaca RTH" | "Binance 24/7" | "Twelve Data Backup" | "Twelve Data (ETF)" | "Demo";
 export type MarketResult = {
@@ -8,10 +9,11 @@ export type MarketResult = {
   loadedAt: number;
   feed?: Feed;
 };
-export const TIMEFRAMES: Timeframe[] = ["15m", "1h", "4h", "1D"];
+export const TIMEFRAMES: Timeframe[] = ["15m", "1h", "2h", "3h", "4h", "1D"];
+export const HISTORY_BARS: Record<Timeframe, number> = { "15m": 2500, "1h": 2000, "2h": 2000, "3h": 1500, "4h": 1500, "1D": 800 };
 export const MTF_CACHE_MS = 120_000;
-const seconds: Record<Timeframe, number> = { "15m": 900, "1h": 3600, "4h": 14400, "1D": 86400 };
-const intervals: Record<Timeframe, string> = { "15m": "15min", "1h": "1h", "4h": "4h", "1D": "1day" };
+const seconds: Record<Timeframe, number> = { "15m": 900, "1h": 3600, "2h": 7200, "3h": 10800, "4h": 14400, "1D": 86400 };
+const intervals: Record<Timeframe, string> = { "15m": "15min", "1h": "1h", "2h": "2h", "3h": "1h", "4h": "4h", "1D": "1day" };
 const bases: Record<string, number> = {
   AXTI: 9.48,
   SPCX: 31.7,
@@ -78,11 +80,14 @@ export async function fetchMarketData(
   if (!symbol.endsWith("USDT") && !apiKey.trim())
     return { bars: generateDemoBars(symbol, timeframe), source: "demo", loadedAt: Date.now() };
   const crypto = symbol.endsWith("USDT");
+  if (crypto) return { bars: await fetchBinance(symbol, timeframe, false, signal), source: "binance", loadedAt: Date.now() };
   const query = new URLSearchParams(
     crypto
       ? { symbol, interval: timeframe === "1D" ? "1d" : timeframe, limit: "400" }
-      : { symbol, interval: intervals[timeframe], outputsize: "400", apikey: apiKey.trim() },
+      : { symbol, interval: intervals[timeframe], outputsize: String(HISTORY_BARS[timeframe] * (timeframe === "3h" ? 3 : 1)), timezone: "UTC", apikey: apiKey.trim() },
   );
+  if (signal?.aborted) throw new Error("Request cancelled");
+  recordTwelveRequest();
   const response = await fetch(
     `${crypto ? "https://data-api.binance.vision/api/v3/klines" : "https://api.twelvedata.com/time_series"}?${query}`,
     signal ? { signal } : {},
@@ -118,6 +123,7 @@ export async function fetchMarketData(
     .sort((a, b) => a.time - b.time)
     .filter((bar, i, all) => i === 0 || bar.time !== all[i - 1]?.time);
   if (!bars.length) throw new Error("No valid candles returned by the market provider.");
+  if (timeframe === "3h") bars = aggregateBars(bars, 10800);
   return { bars, source: crypto ? "binance" : "twelve", loadedAt: Date.now() };
 }
 const mtfCache = new Map<string, { at: number; value: Record<Timeframe, MarketResult> }>();
@@ -143,6 +149,8 @@ export async function searchSymbols(query: string, apiKey: string, signal?: Abor
   const q = query.trim();
   if (!q || !apiKey.trim()) return [];
   const params = new URLSearchParams({ symbol: q, outputsize: "12", apikey: apiKey.trim() });
+  if (signal?.aborted) return [];
+  recordTwelveRequest();
   const res = await fetch(`https://api.twelvedata.com/symbol_search?${params}`, signal ? { signal } : {});
   if (!res.ok) throw new Error(`Symbol search returned ${res.status}.`);
   const json = await res.json();
@@ -222,57 +230,61 @@ async function getJson(url: string, init: RequestInit = {}) {
   if (!r.ok) throw new ProviderError(`Provider returned ${r.status}`, r.status);
   return r.json();
 }
-const alpacaTf: Record<Timeframe, string> = { "15m": "15Min", "1h": "1Hour", "4h": "4Hour", "1D": "1Day" };
+const alpacaTf: Record<Timeframe, string> = { "15m": "15Min", "1h": "1Hour", "2h": "2Hour", "3h": "3Hour", "4h": "4Hour", "1D": "1Day" };
 export async function fetchAlpaca(symbol: string, tf: Timeframe, keys: ApiKeys, signal?: AbortSignal): Promise<Bar[]> {
   if (!keys.alpacaId || !keys.alpacaSecret) throw new ProviderError("No Alpaca key");
-  const lookbackDays: Record<Timeframe, number> = { "15m": 30, "1h": 120, "4h": 365, "1D": 730 };
+  const lookbackDays: Record<Timeframe, number> = { "15m": 365, "1h": 730, "2h": 1095, "3h": 1460, "4h": 1460, "1D": 1460 };
   const start = new Date(Date.now() - lookbackDays[tf] * 86_400_000).toISOString();
-  const q = new URLSearchParams({
-    timeframe: alpacaTf[tf],
-    limit: "1000",
-    feed: "iex",
-    sort: "desc",
-    adjustment: "split",
-    start,
-  });
-  const json = await getJson(`https://data.alpaca.markets/v2/stocks/${encodeURIComponent(symbol)}/bars?${q}`, {
-    headers: { "APCA-API-KEY-ID": keys.alpacaId, "APCA-API-SECRET-KEY": keys.alpacaSecret },
-    ...(signal ? { signal } : {}),
-  });
-  if (!Array.isArray(json.bars)) throw new ProviderError("No Alpaca data");
-  const bars = clean(
-    json.bars.map((b: Record<string, number | string>) => ({
-      time: Date.parse(String(b["t"])) / 1000,
-      open: Number(b["o"]),
-      high: Number(b["h"]),
-      low: Number(b["l"]),
-      close: Number(b["c"]),
-      volume: Number(b["v"]),
-    })),
-  );
+  const q = new URLSearchParams({ timeframe: alpacaTf[tf], limit: String(HISTORY_BARS[tf]), feed: "iex", sort: "desc", adjustment: "split", start });
+  const rows: Bar[] = [];
+  const pages = new Set<string>();
+  do {
+    const json = await getJson(`https://data.alpaca.markets/v2/stocks/${encodeURIComponent(symbol)}/bars?${q}`, {
+      headers: { "APCA-API-KEY-ID": keys.alpacaId, "APCA-API-SECRET-KEY": keys.alpacaSecret }, ...(signal ? { signal } : {}),
+    });
+    if (!Array.isArray(json.bars)) throw new ProviderError("No Alpaca data");
+    rows.push(...json.bars.map((b: Record<string, number | string>) => ({ time: Date.parse(String(b["t"])) / 1000, open: Number(b["o"]), high: Number(b["h"]), low: Number(b["l"]), close: Number(b["c"]), volume: Number(b["v"]) })));
+    const token: unknown = json.next_page_token;
+    if (typeof token !== "string" || !token || pages.has(token) || rows.length >= HISTORY_BARS[tf]) break;
+    pages.add(token); q.set("page_token", token);
+  } while (!signal?.aborted);
+  const bars = clean(rows).slice(-HISTORY_BARS[tf]);
   if (bars.length < 120 && keys.twelve) {
     try { return await twelve(symbol, tf, keys, signal); }
     catch { if (signal?.aborted) throw new ProviderError('Request cancelled'); }
   }
   return bars;
 }
+/** UTC-aligned aggregation: actual OHLCV only, never invent missing sessions. */
+export function aggregateBars(bars: Bar[], intervalSeconds: number): Bar[] {
+  const groups = new Map<number, Bar>();
+  for (const b of bars) {
+    const time = Math.floor(b.time / intervalSeconds) * intervalSeconds;
+    const old = groups.get(time);
+    if (old) { old.high = Math.max(old.high, b.high); old.low = Math.min(old.low, b.low); old.close = b.close; old.volume += b.volume; }
+    else groups.set(time, { ...b, time });
+  }
+  return [...groups.values()].sort((a, b) => a.time - b.time);
+}
 export async function fetchBinance(pair: string, tf: Timeframe, futures = false, signal?: AbortSignal): Promise<Bar[]> {
-  const q = new URLSearchParams({ symbol: pair, interval: tf === "1D" ? "1d" : tf, limit: "400" });
-  const json = await getJson(
-    `${futures ? "https://fapi.binance.com/fapi/v1/klines" : "https://data-api.binance.vision/api/v3/klines"}?${q}`,
-    signal ? { signal } : {},
-  );
-  if (!Array.isArray(json)) throw new ProviderError("No Binance data");
-  return clean(
-    json.map((r: (string | number)[]) => ({
-      time: Number(r[0]) / 1000,
-      open: Number(r[1]),
-      high: Number(r[2]),
-      low: Number(r[3]),
-      close: Number(r[4]),
-      volume: Number(r[5]),
-    })),
-  );
+  const target = HISTORY_BARS[tf] * (tf === "3h" ? 3 : 1);
+  const q = new URLSearchParams({ symbol: pair, interval: tf === "1D" ? "1d" : tf === "3h" ? "1h" : tf, limit: String(Math.min(1000, target)) });
+  const rows: Bar[] = [];
+  let oldest = Infinity;
+  while (rows.length < target) {
+    q.set("limit", String(Math.min(1000, target - rows.length)));
+    const json = await getJson(`${futures ? "https://fapi.binance.com/fapi/v1/klines" : "https://data-api.binance.vision/api/v3/klines"}?${q}`, signal ? { signal } : {});
+    if (!Array.isArray(json)) throw new ProviderError("No Binance data");
+    if (!json.length) break;
+    const batch = json.map((r: (string | number)[]) => ({ time: Number(r[0]) / 1000, open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[5]) }));
+    const first = batch[0];
+    if (!first || first.time >= oldest) break;
+    rows.push(...batch); oldest = first.time;
+    if (batch.length < Number(q.get("limit"))) break;
+    q.set("endTime", String(oldest * 1000 - 1));
+  }
+  const bars = clean(rows);
+  return tf === "3h" ? aggregateBars(bars, 10800).slice(-HISTORY_BARS[tf]) : bars.slice(-HISTORY_BARS[tf]);
 }
 async function twelve(symbol: string, tf: Timeframe, keys: ApiKeys, signal?: AbortSignal) {
   if (!keys.twelve) throw new ProviderError("No Twelve Data key");
@@ -288,7 +300,7 @@ export async function fetchHybrid(
   symbol: string,
   tf: Timeframe,
   keys: ApiKeys,
-  opts: { force?: boolean; signal?: AbortSignal; now?: Date } = {},
+  opts: { force?: boolean; signal?: AbortSignal; now?: Date; allowTwelve?: boolean } = {},
 ): Promise<MarketResult> {
   const id = `${symbol}_${tf}`;
   const hit = hybridCache.get(id);
@@ -299,12 +311,13 @@ export async function fetchHybrid(
   const alpaca: Step = [
     session === "rth" ? "Alpaca RTH" : "Alpaca Extended",
     "alpaca",
-    () => fetchAlpaca(symbol, tf, keys, sig),
+    () => fetchAlpaca(symbol, tf, opts.allowTwelve === false ? { ...keys, twelve: "" } : keys, sig),
   ];
   const td: Step = ["Twelve Data Backup", "twelve", () => twelve(symbol, tf, keys, sig)];
   // Stocks never query Binance: same-named crypto tokens (e.g. AXTI) would load an unrelated chart.
   const chain: Step[] = symbol.endsWith("USDT")
     ? [["Binance 24/7", "binance", () => fetchBinance(symbol, tf, false, sig)]]
+    : opts.allowTwelve === false ? [alpaca]
     : isLeveragedETF(symbol) && keys.twelve
       ? [["Twelve Data (ETF)", "twelve", () => twelve(symbol, tf, keys, sig)], alpaca]
       : [alpaca, td];
@@ -334,7 +347,7 @@ export async function fetchHybrid(
 export async function fetchHybridMTF(symbol: string, keys: ApiKeys): Promise<Record<Timeframe, MarketResult>> {
   const out = {} as Record<Timeframe, MarketResult>;
   for (const [i, tf] of TIMEFRAMES.entries()) {
-    if (i) await new Promise((r) => setTimeout(r, 250));
+    if (i) await new Promise((r) => setTimeout(r, keys.twelve && !symbol.endsWith("USDT") ? 8100 : 250));
     out[tf] = await fetchHybrid(symbol, tf, keys);
   }
   return out;

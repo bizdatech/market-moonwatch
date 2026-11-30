@@ -1,8 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LIVE_INTERVALS, parseLiveInterval, startLiveRefresh } from './liveRefresh';
+import { LIVE_INTERVALS, parseLiveInterval, startLiveRefresh, mainAutoRefreshAllowed } from './liveRefresh';
 
 afterEach(() => vi.useRealTimers());
 describe('Live refresh rules', () => {
+  it('keeps leveraged ETFs and Twelve Data manual while regular Alpaca stocks poll', () => {
+    const now = new Date('2026-11-23T15:00:00Z');
+    expect(mainAutoRefreshAllowed('AMA', 'Twelve Data (ETF)', now)).toBe(false);
+    expect(mainAutoRefreshAllowed('AMA', 'Alpaca RTH', now)).toBe(false);
+    expect(mainAutoRefreshAllowed('AMAT', 'Alpaca RTH', now)).toBe(true);
+    expect(mainAutoRefreshAllowed('AMAT', 'Twelve Data Backup', now)).toBe(false);
+  });
   it('supports OFF, 5s, 15s, 30s and defaults to 15s', () => {
     expect(LIVE_INTERVALS).toEqual([0, 5, 15, 30]);
     expect(parseLiveInterval(null)).toBe(15);

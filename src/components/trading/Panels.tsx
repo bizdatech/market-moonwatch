@@ -1,9 +1,12 @@
 import { Activity, ChevronDown, Layers3, TrendingUp } from 'lucide-react';
 import type { EngineOutput, Settings, Metric } from '@/engine/bizTrendEngine';
 import { TIMEFRAMES, type Timeframe } from '@/services/marketData';
-export function Panels({ engine, settings, mtf, mtfLoading }: { engine: EngineOutput; settings: Settings; mtf: Partial<Record<Timeframe, string>>; mtfLoading: boolean }) {
+export function Panels({ engine, settings, mtf, mtfLoading }: { engine: EngineOutput; settings: Settings; mtf: Partial<Record<Timeframe, { trend: string; distance: number; loadedAt: number }>>; mtfLoading: boolean }) {
   const tone = (value?: string) => value === 'up' ? 'text-up' : value === 'down' ? 'text-down' : value === 'gold' ? 'text-gold' : 'text-muted-foreground';
-  const rows: Metric[] = [...engine.metrics, ...TIMEFRAMES.map((tf, i) => ({ name: `TREND ${tf}`, state: mtfLoading ? 'LOADING…' : mtf[tf] ? `${mtf[tf]} ${mtf[tf] === 'UPTREND' ? '▲' : '▼'}` : '—', detail: mtf[tf] ? 'MTF confirmed' : 'Not loaded', tone: mtf[tf] === 'UPTREND' ? 'up' as const : mtf[tf] ? 'down' as const : 'muted' as const, divider: i === 0 }))];
+  const rows: Metric[] = [...engine.metrics, ...TIMEFRAMES.map((tf, i) => {
+    const value = mtf[tf];
+    return { name: `TREND ${tf.toUpperCase()}`, state: mtfLoading ? 'LOADING…' : value ? `${value.trend} ${value.trend === 'UPTREND' ? '▲' : '▼'}` : '—', detail: value ? `${value.distance >= 0 ? '+' : ''}${value.distance.toFixed(1)}% · ${new Date(value.loadedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'Not loaded', tone: value?.trend === 'UPTREND' ? 'up' as const : value ? 'down' as const : 'muted' as const, divider: i === 0 };
+  })];
   const date = (v: { time: number; price: number }) => `${new Date(v.time * 1000).toISOString().slice(0, 10)} @ ${v.price.toFixed(2)}`;
   return <>
     {settings.dashboard && <section className="floating-panel dashboard" aria-label="Trend dashboard"><div className="panel-heading"><h2><span className="text-primary">B I Z</span> <span className="text-muted-foreground">x</span> T R E N D</h2><Activity size={13} className="text-primary" /></div><table><thead><tr><th>METRIC</th><th>STATE</th><th>DETAIL</th></tr></thead><tbody>{rows.map(row => <tr key={row.name} className={row.divider ? 'section-start' : ''}><td>{row.name}</td><td className={tone(row.tone)}>{row.state}</td><td>{row.detail}</td></tr>)}</tbody></table><div className="panel-footer"><span /><span>v2.4</span></div></section>}

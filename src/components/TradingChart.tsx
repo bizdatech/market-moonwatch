@@ -38,13 +38,18 @@ export function TradingChart({
 
     // lightweight-charts v4 parses legacy RGB/hex, so normalize semantic OKLCH tokens via canvas.
     const colorCanvas = document.createElement("canvas").getContext("2d");
+    const colors = new Map<string, string>();
     const rgb = (token: string) => {
+      const cached = colors.get(token);
+      if (cached) return cached;
       if (!colorCanvas) return color(token);
       colorCanvas.clearRect(0, 0, 1, 1);
       colorCanvas.fillStyle = color(token);
       colorCanvas.fillRect(0, 0, 1, 1);
       const p = colorCanvas.getImageData(0, 0, 1, 1).data;
-      return `rgba(${p[0]},${p[1]},${p[2]},${(p[3] ?? 255) / 255})`;
+      const value = `rgba(${p[0]},${p[1]},${p[2]},${(p[3] ?? 255) / 255})`;
+      colors.set(token, value);
+      return value;
     };
 
     const up = rgb("--up");
@@ -110,6 +115,7 @@ export function TradingChart({
 
     let currentKey: string | null = null;
     let timeIndex = new Map<number, number>();
+    let queueDraw = () => {};
 
     update.current = () => {
       const { bars, engine, settings, viewKey } = latest.current;
@@ -153,24 +159,25 @@ export function TradingChart({
       if (currentKey === viewKey && range) chart.timeScale().setVisibleLogicalRange(range);
       else chart.timeScale().resetTimeScale();
       currentKey = viewKey;
+      queueDraw();
     };
 
     update.current();
 
     const ctx = overlay.getContext("2d");
     let frame = 0;
+    let inView = true;
+    let dragging = false;
+    let lastDraw = 0;
 
     const draw = () => {
       const { bars, engine, settings } = latest.current;
       if (!ctx) return;
-      if (!engine) {
-        frame = requestAnimationFrame(draw);
-        return;
-      }
+      if (!engine) return;
 
       const w = element.clientWidth;
       const h = element.clientHeight;
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       if (overlay.width !== w * dpr || overlay.height !== h * dpr) {
         overlay.width = w * dpr;
         overlay.height = h * dpr;
@@ -182,6 +189,13 @@ export function TradingChart({
       ctx.clearRect(0, 0, w, h);
 
       const edge = w - chart.priceScale("right").width();
+      const range = chart.timeScale().getVisibleLogicalRange();
+      const start = Math.max(0, Math.floor(range?.from ?? 0) - 1);
+      const end = Math.min(bars.length - 1, Math.ceil(range?.to ?? bars.length) + 1);
+      const visibleTime = (time: number) => {
+        const index = timeIndex.get(time);
+        return index !== undefined && index >= start && index <= end;
+      };
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, edge, h - 28);
@@ -280,6 +294,7 @@ export function TradingChart({
         ctx.fillStyle = rgb("--atr-band");
         for (const band of [engine.upper, engine.lower]) {
           for (const p of band) {
+            if (!visibleTime(p.time)) continue;
             const px = x(p.time);
             const py = y(p.value);
             if (px === null || py === null) continue;
@@ -291,7 +306,7 @@ export function TradingChart({
 
         ctx.lineCap = "round";
         for (const pass of [0, 1]) {
-          for (let i = 1; i < engine.mid.length; i++) {
+          for (let i = Math.max(1, start); i <= end; i++) {
             const a = engine.mid[i - 1];
             const b = engine.mid[i];
             if (!a || !b) continue;
@@ -346,6 +361,7 @@ export function TradingChart({
       ctx.setLineDash([]);
       if (settings.labels) {
         for (const signal of engine.signals) {
+          if (!visibleTime(signal.time)) continue;
           const px = x(signal.time);
           const py = y(signal.price);
           if (px === null || px <= 2 || px >= edge - 2 || py === null || py < 12 || py > h - 34) continue;
@@ -371,18 +387,48 @@ export function TradingChart({
       }
 
       ctx.restore();
-      frame = requestAnimationFrame(draw);
     };
 
-    frame = requestAnimationFrame(draw);
-    const resize = new ResizeObserver(() =>
-      chart.applyOptions({ width: element.clientWidth, height: element.clientHeight }),
-    );
+    // Idle charts do no overlay work. Coalesce interaction/data/resize draws to 30 fps.
+    queueDraw = () => {
+      if (frame || !inView || document.visibilityState === 'hidden') return;
+      const render = (now: number) => {
+        if (now - lastDraw < 1000 / 30) { frame = requestAnimationFrame(render); return; }
+        frame = 0;
+        if (!inView || document.visibilityState === 'hidden') return;
+        lastDraw = now; draw();
+      };
+      frame = requestAnimationFrame(render);
+    };
+    const downEvent = () => { dragging = true; queueDraw(); };
+    const moveEvent = () => { if (dragging) queueDraw(); };
+    const upEvent = () => { dragging = false; queueDraw(); };
+    const visibilityEvent = () => queueDraw();
+    chart.timeScale().subscribeVisibleLogicalRangeChange(queueDraw);
+    element.addEventListener('pointerdown', downEvent);
+    element.addEventListener('pointermove', moveEvent, { passive: true });
+    window.addEventListener('pointerup', upEvent);
+    element.addEventListener('wheel', queueDraw, { passive: true });
+    document.addEventListener('visibilitychange', visibilityEvent);
+    const intersection = new IntersectionObserver(entries => { inView = entries[0]?.isIntersecting ?? false; if (inView) queueDraw(); });
+    intersection.observe(element);
+    queueDraw();
+    const resize = new ResizeObserver(() => {
+      chart.applyOptions({ width: element.clientWidth, height: element.clientHeight });
+      queueDraw();
+    });
     resize.observe(element);
 
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
+      intersection.disconnect();
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(queueDraw);
+      element.removeEventListener('pointerdown', downEvent);
+      element.removeEventListener('pointermove', moveEvent);
+      window.removeEventListener('pointerup', upEvent);
+      element.removeEventListener('wheel', queueDraw);
+      document.removeEventListener('visibilitychange', visibilityEvent);
       update.current = null;
       chartRef.current = null;
       chart.remove();
