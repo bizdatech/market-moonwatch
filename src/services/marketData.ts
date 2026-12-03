@@ -2,10 +2,10 @@ import type { ApiKeys } from "@/lib/apiKeys";
 import { recordTwelveRequest } from "@/lib/twelveQuota";
 export type Timeframe = "15m" | "1h" | "2h" | "3h" | "4h" | "1D";
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
-export type Feed = "Alpaca Extended" | "Alpaca RTH" | "Binance 24/7" | "Twelve Data Backup" | "Twelve Data (ETF)" | "Demo";
+export type Feed = "Yahoo (free)" | "Alpaca Extended" | "Alpaca RTH" | "Binance 24/7" | "Twelve Data Backup" | "Twelve Data (ETF)" | "Demo";
 export type MarketResult = {
   bars: Bar[];
-  source: "demo" | "binance" | "twelve" | "alpaca";
+  source: "demo" | "binance" | "twelve" | "alpaca" | "yahoo";
   loadedAt: number;
   feed?: Feed;
 };
@@ -295,6 +295,53 @@ export const HYBRID_CACHE_MS = 120_000;
 export function clearHybridCache() {
   hybridCache.clear();
 }
+const etParts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+/** US Eastern clock for a unix time: calendar day key plus minutes since midnight. */
+export function etClock(time: number): { day: string; minutes: number } {
+  const p = Object.fromEntries(etParts.formatToParts(new Date(time * 1000)).map((x) => [x.type, x.value]));
+  return { day: `${p["year"]}-${p["month"]}-${p["day"]}`, minutes: (Number(p["hour"]) % 24) * 60 + Number(p["minute"]) };
+}
+/** Aggregate intraday bars into N-hour candles anchored to the 4:00 AM ET pre-market open (4H = 04,08,12,16 ET). */
+export function aggregateET(bars: Bar[], hours: number): Bar[] {
+  const span = hours * 60;
+  const groups = new Map<number, Bar>();
+  for (const b of bars) {
+    const { minutes } = etClock(b.time);
+    const offset = Math.max(0, minutes - 240) % span;
+    const start = b.time - offset * 60 - (b.time % 60);
+    const old = groups.get(start);
+    if (old) { old.high = Math.max(old.high, b.high); old.low = Math.min(old.low, b.low); old.close = b.close; old.volume += b.volume; }
+    else groups.set(start, { ...b, time: start });
+  }
+  return [...groups.values()].sort((a, b) => a.time - b.time);
+}
+const yahooRaw = new Map<string, { at: number; bars: Promise<Bar[]> }>();
+async function yahooBars(symbol: string, interval: "1d" | "60m" | "15m", range: "60d" | "730d" | "5y", signal?: AbortSignal): Promise<Bar[]> {
+  const id = `${symbol}:${interval}`;
+  const hit = yahooRaw.get(id);
+  if (hit && Date.now() - hit.at < 20_000) return hit.bars;
+  const run = (async () => {
+    const q = new URLSearchParams({ symbol, interval, range });
+    const json = await getJson(`/api/yahoo?${q}`, signal ? { signal } : {});
+    const r = json?.chart?.result?.[0];
+    const t: number[] | undefined = r?.timestamp;
+    const quote = r?.indicators?.quote?.[0];
+    if (!r || !t || !quote) throw new ProviderError(json?.chart?.error?.description ?? `No Yahoo data for ${symbol}`);
+    const rows: Bar[] = t.map((time, i) => ({ time, open: quote.open[i], high: quote.high[i], low: quote.low[i], close: quote.close[i], volume: quote.volume[i] ?? 0 }));
+    return clean(rows.filter((b) => b.open != null && b.high != null && b.low != null && b.close != null));
+  })();
+  yahooRaw.set(id, { at: Date.now(), bars: run });
+  run.catch(() => yahooRaw.delete(id));
+  return run;
+}
+/** Free, keyless US stock/ETF candles (Yahoo chart data via the same-origin /api/yahoo proxy). Includes pre/post-market for intraday. */
+export async function fetchYahoo(symbol: string, tf: Timeframe, signal?: AbortSignal): Promise<Bar[]> {
+  if (tf === "1D") return (await yahooBars(symbol, "1d", "5y", signal)).slice(-HISTORY_BARS[tf]);
+  if (tf === "15m") return (await yahooBars(symbol, "15m", "60d", signal)).slice(-HISTORY_BARS[tf]);
+  const hourly = await yahooBars(symbol, "60m", "730d", signal);
+  if (tf === "1h") return hourly.slice(-HISTORY_BARS[tf]);
+  return aggregateET(hourly, tf === "2h" ? 2 : tf === "3h" ? 3 : 4).slice(-HISTORY_BARS[tf]);
+}
 /** Automatic 3-source router: crypto→Binance; US stocks by session with failover. Throws only when every source fails. */
 export async function fetchHybrid(
   symbol: string,
@@ -315,12 +362,16 @@ export async function fetchHybrid(
   ];
   const td: Step = ["Twelve Data Backup", "twelve", () => twelve(symbol, tf, keys, sig)];
   // Stocks never query Binance: same-named crypto tokens (e.g. AXTI) would load an unrelated chart.
-  const chain: Step[] = symbol.endsWith("USDT")
-    ? [["Binance 24/7", "binance", () => fetchBinance(symbol, tf, false, sig)]]
+  const yahoo: Step = ["Yahoo (free)", "yahoo", () => fetchYahoo(symbol, tf, sig)];
+  const keyed: Step[] = !keys.alpacaId && !keys.twelve ? []
     : opts.allowTwelve === false ? [alpaca]
     : isLeveragedETF(symbol) && keys.twelve
       ? [["Twelve Data (ETF)", "twelve", () => twelve(symbol, tf, keys, sig)], alpaca]
       : [alpaca, td];
+  // Yahoo is the keyless default and the last fallback behind any configured keys.
+  const chain: Step[] = symbol.endsWith("USDT")
+    ? [["Binance 24/7", "binance", () => fetchBinance(symbol, tf, false, sig)]]
+    : opts.allowTwelve === false && keyed.length ? keyed : [...keyed, yahoo];
   let lastError: unknown = null;
   for (const [feed, source, run] of chain) {
     try {
@@ -331,15 +382,6 @@ export async function fetchHybrid(
       if (sig?.aborted) throw e;
       lastError = e;
     }
-  }
-  if (!symbol.endsWith("USDT") && !keys.alpacaId && !keys.twelve) {
-    const value: MarketResult = {
-      bars: generateDemoBars(symbol, tf),
-      source: "demo",
-      feed: "Demo",
-      loadedAt: Date.now(),
-    };
-    return value;
   }
   throw lastError instanceof Error ? lastError : new ProviderError("All market sources failed");
 }

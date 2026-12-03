@@ -25,6 +25,14 @@ npm i
 npm run dev
 ```
 
+## Data source and features
+
+- **Keyless data:** with no API keys the app loads free US stock/ETF candles (Yahoo chart data, pre/post-market included) through its own `/api/yahoo` server route. If Alpaca or Twelve Data keys are entered in Settings they are tried first and Yahoo is the last fallback. Keys stay in browser storage, never in the repo. 4H/3H/2H candles are built from hourly bars anchored at 4:00 AM ET.
+- **Timeframes:** 15m, 1h, 2h, 3h, 4h, Daily. The chart opens on the latest ~150 candles.
+- **VWAP:** session VWAP line on intraday timeframes (resets each US trading day).
+- **Signal watchlist** (left panel, editable, stored in this browser): latest Daily and 4H trend and signal per ticker, plus a confirmation badge.
+- **Confirmation badge (x/3):** Daily and 4H trends both up, 1h Smart Money In or Bottom Buy within the last 10 bars, and price above or reclaimed session VWAP.
+
 ## Biz x Trend engine
 
 The chart indicator lives in `src/engine/bizTrendEngine.ts`. It is a TypeScript port of the Biz x Trend Pine script used on TradingView. `defaultSettings.apiKey` is an empty string; provider keys stay in device storage and must not be committed.

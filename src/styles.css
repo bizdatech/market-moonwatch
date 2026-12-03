@@ -218,3 +218,27 @@
   .toolbar-actions { margin-left: 0; }
   .split .diagnostic { display: block; }
 }
+
+/* Signal watchlist, confirmation badge, signal chips */
+.signal-watch { width: 292px; flex: none; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--border); border-right: 1px solid var(--border); background: var(--background); font-size: 11px; }
+.sw-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; font-size: 10px; letter-spacing: .08em; color: var(--muted-foreground); }
+.sw-add { display: flex; gap: 4px; padding: 0 8px 6px; }
+.sw-add input { flex: 1; min-width: 0; background: var(--secondary); border: 1px solid var(--border); border-radius: 4px; padding: 3px 7px; color: inherit; font-size: 11px; text-transform: uppercase; }
+.sw-list { flex: 1; overflow-y: auto; }
+.sw-row { display: flex; align-items: flex-start; border-top: 1px solid var(--border); position: relative; }
+.sw-row.active { background: var(--secondary); }
+.sw-main { flex: 1; min-width: 0; text-align: left; padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; }
+.sw-top { display: flex; align-items: center; gap: 8px; font-family: "IBM Plex Mono", monospace; }
+.sw-price { margin-left: auto; font-size: 10px; }
+.sw-price em { font-style: normal; }
+.sw-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.sw-x { opacity: .35; margin: 6px 4px 0 0; } .sw-row:hover .sw-x { opacity: 1; }
+.sw-err { color: var(--down); font-size: 9px; }
+.sw-foot { padding: 6px 10px; border-top: 1px solid var(--border); font-size: 9px; color: var(--muted-foreground); line-height: 1.35; }
+.sig-chip { font-family: "IBM Plex Mono", monospace; font-size: 9px; padding: 1px 5px; border-radius: 3px; border: 1px solid var(--border); white-space: nowrap; }
+.sig-chip.up { color: var(--up); border-color: var(--up); } .sig-chip.down { color: var(--down); border-color: var(--down); } .sig-chip.muted { color: var(--muted-foreground); }
+.conf-badge { display: inline-flex; align-items: center; gap: 5px; font-family: "IBM Plex Mono", monospace; font-size: 10px; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--border); }
+.conf-badge b { font-weight: 700; } .conf-badge i { font-style: normal; } .conf-badge .ok { color: var(--up); } .conf-badge .no { color: var(--muted-foreground); }
+.conf-badge.up { border-color: var(--up); background: color-mix(in oklab, var(--up) 14%, transparent); } .conf-badge.gold { border-color: var(--gold); } .conf-badge.down { border-color: var(--down); } .conf-badge.muted { color: var(--muted-foreground); }
+.legend-help { font-size: 9px; color: var(--muted-foreground); }
+@media (max-width: 760px) { .signal-watch { width: 100%; max-height: 300px; border-right: 0; } }

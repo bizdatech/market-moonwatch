@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { createChart, ColorType, LineStyle, type UTCTimestamp, type IChartApi, type Logical } from "lightweight-charts";
 import type { Bar } from "@/services/marketData";
 import type { EngineOutput, Settings } from "@/engine/bizTrendEngine";
+import { vwapSeries } from "@/engine/analysis";
 
 export type ChartCommand = "in" | "out" | "fit" | "latest";
 
@@ -113,7 +114,10 @@ export function TradingChart({
     const slow = chart.addLineSeries({ ...lineOptions, color: rgb("--ema-slow"), lineWidth: 1 });
     const long = chart.addLineSeries({ ...lineOptions, color: rgb("--ema-long"), lineWidth: 2 });
 
+    const vwapLine = chart.addLineSeries({ ...lineOptions, color: "#38bdf8", lineWidth: 2, lineStyle: LineStyle.Solid, title: "VWAP" });
+
     let currentKey: string | null = null;
+    let prevLen = 0;
     let timeIndex = new Map<number, number>();
     let queueDraw = () => {};
 
@@ -143,6 +147,15 @@ export function TradingChart({
         series.setData(points.map((b) => ({ ...b, time: b.time as UTCTimestamp })));
       }
 
+      const intraday = bars.length > 1 && bars[1]!.time - bars[0]!.time < 80_000;
+      vwapLine.applyOptions({ visible: settings.vwap && intraday });
+      // The first point of each session is transparent so the line never joins one day's VWAP to the next.
+      vwapLine.setData(
+        settings.vwap && intraday
+          ? vwapSeries(bars).map((p) => ({ time: p.time as UTCTimestamp, value: p.value, ...(p.newSession ? { color: "rgba(56,189,248,0)" } : {}) }))
+          : [],
+      );
+
       candles.setMarkers(
         settings.labels
           ? engine.signals
@@ -156,8 +169,14 @@ export function TradingChart({
           : [],
       );
 
-      if (currentKey === viewKey && range) chart.timeScale().setVisibleLogicalRange(range);
-      else chart.timeScale().resetTimeScale();
+      const reframe = currentKey !== viewKey || Math.abs(bars.length - prevLen) > 50;
+      prevLen = bars.length;
+      if (!reframe && range) chart.timeScale().setVisibleLogicalRange(range);
+      else {
+        chart.timeScale().resetTimeScale();
+        // Open on the most recent ~150 candles instead of the whole loaded history.
+        if (bars.length > 150) chart.timeScale().setVisibleLogicalRange({ from: bars.length - 150, to: bars.length + 8 });
+      }
       currentKey = viewKey;
       queueDraw();
     };
