@@ -33,7 +33,7 @@ P = dict(
     len=30, bandLen=14, bandMult=1.5,                       # TREND line (EMA of EMA), ATR bands
     arrowLen=26, arrowMult=1.75, sigLevel=1.0,              # old arrows: signal channel
     trendFilter=True, buyOnFlip=True, sellOnFlip=False, arrowMode="Breakout (v9)",
-    volLen=20, volMult=2.0, pivLen=5, labelGap=1,           # Chinese labels
+    volLen=20, volMult=2.0, pivLen=5, labelGap=1,           # Text labels
     ctMode="Off", minConfShow=0, confirmedOnly=False, useFixes=False, warnOn=True, warnATR=1.0,
     srSwingLen=7, srMergeATR=1.2, srMaxZones=6, srMaxAge=250, srMinTouches=2,
     boVolConfirm=True, boVolMulti=1.4, boCooldown=10, retestMaxBars=12,
@@ -199,7 +199,7 @@ def compute(df, p=None):
     buySig = pullBuy if usePull else breakBuy
     sellSig = pullSell if usePull else breakSell
 
-    # ---- Chinese labels (232-260)
+    # ---- Text labels (232-260)
     volAvg = sma(v, p["volLen"])
     rng = h - l
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -219,7 +219,7 @@ def compute(df, p=None):
                 out[i] = True; last = i
         return out
     lblIn, lblOut, lblTop, lblBot = gate(instIn), gate(instOut), gate(topSig), gate(botSig)
-    # 筑顶/筑底 are DRAWN on the pivot bar (bar_index - pivLen) but only KNOWN pivLen bars later
+    # Topping/Base Building are DRAWN on the pivot bar (bar_index - pivLen) but only KNOWN pivLen bars later
     zhuding_drawn = np.zeros(n, bool); zhudi_drawn = np.zeros(n, bool)
     for i in np.where(lblTop)[0]: zhuding_drawn[i - L] = True
     for i in np.where(lblBot)[0]: zhudi_drawn[i - L] = True
@@ -457,9 +457,9 @@ def compute(df, p=None):
         "trend_line": mid, "trend_rising": rising, "band_upper": upper, "band_lower": lower,
         "sig_mid": aMid, "buy_level": buyLvl, "sell_level": sellLvl,
         "TREND_buy_arrow": buySig, "TREND_sell_arrow": sellSig,
-        "inst_in_机构进": lblIn, "inst_out_机构出": lblOut,
-        "zhuding_筑顶_confirmed": lblTop, "zhudi_筑底_confirmed": lblBot,
-        "zhuding_筑顶_drawn": zhuding_drawn, "zhudi_筑底_drawn": zhudi_drawn,
+        "smart_money_in": lblIn, "smart_money_out": lblOut,
+        "topping_confirmed": lblTop, "base_building_confirmed": lblBot,
+        "topping_drawn": zhuding_drawn, "base_building_drawn": zhudi_drawn,
         "breakout_up": cols["boUp"], "breakout_down": cols["boDn"],
         "retest_up": cols["retBull"], "retest_down": cols["retBear"],
         "uptrend_label": cols["lblUptrend"], "downtrend_label": cols["lblDowntrend"],
@@ -481,9 +481,9 @@ EVENT_COLS = [("TREND_buy_arrow", "TREND buy arrow (old buy arrow)"),
               ("alphax_long", "AlphaX LONG triangle"), ("alphax_short", "AlphaX SHORT triangle"),
               ("alphax_long_warn", "AlphaX LONG (orange warn: just below resistance)"),
               ("alphax_short_warn", "AlphaX SHORT (orange warn: just above support)"),
-              ("inst_in_机构进", "机构进 inst in"), ("inst_out_机构出", "机构出 inst out"),
-              ("zhudi_筑底_drawn", "筑底 bottoming (drawn here; known 5 bars later)"),
-              ("zhuding_筑顶_drawn", "筑顶 topping (drawn here; known 5 bars later)"),
+              ("smart_money_in", "Smart Money In"), ("smart_money_out", "Smart Money Out"),
+              ("base_building_drawn", "Base Building (drawn here; known 5 bars later)"),
+              ("topping_drawn", "Topping (drawn here; known 5 bars later)"),
               ("breakout_up", "BREAKOUT ▲"), ("breakout_down", "BREAKOUT ▼"),
               ("retest_up", "RETEST ▲"), ("retest_down", "RETEST ▼"),
               ("uptrend_label", "UPTREND ▲ (AlphaX structure)"), ("downtrend_label", "DOWNTREND ▼ (AlphaX structure)")]

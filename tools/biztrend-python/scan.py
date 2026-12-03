@@ -30,21 +30,21 @@ for s in syms:
     d=d[t+pd.Timedelta(minutes=15)<=now].reset_index(drop=True)
     if len(d)<50: continue
     L=d.iloc[-1]; px=L['close']
-    z=d.index[d['zhudi_筑底_confirmed'].astype(bool)]
-    zd=d.index[d['zhudi_筑底_drawn'].astype(bool)]
+    z=d.index[d['base_building_confirmed'].astype(bool)]
+    zd=d.index[d['base_building_drawn'].astype(bool)]
     low=d.loc[zd[-1],'low'] if len(zd) else None
     zc_recent=len(z)>0 and len(d)-1-z[-1]<=8
     recent=d.tail(3)
-    buy=bool(recent['TREND_buy_arrow'].any()); inst=bool(d.tail(8)['inst_in_机构进'].any())
+    buy=bool(recent['TREND_buy_arrow'].any()); inst=bool(d.tail(8)['smart_money_in'].any())
     fresh_buy=bool(d.tail(2)['TREND_buy_arrow'].any())
     ok=False;why=''
-    if zc_recent and low is not None and px>low and (inst or buy): ok=True;why='筑底 confirmed + 机构进/buy'
-    if fresh_buy and L['trend_rising'] and low is not None and px<=low*1.06: ok=True;why='fresh buy arrow, rising trend, <=6% above 筑底'
+    if zc_recent and low is not None and px>low and (inst or buy): ok=True;why='Base Building confirmed + Smart Money In/buy'
+    if fresh_buy and L['trend_rising'] and low is not None and px<=low*1.06: ok=True;why='fresh buy arrow, rising trend, <=6% above Base Building'
     inwin=10*60<=mins<=14*60+30
     if ok and inwin and s not in held: out.append('ENTRY CANDIDATE %s px=%.4f low=%s %s bar=%s'%(s,px,low,why,L['time']))
     if s in held:
         x=d.tail(2)
-        sig=[c for c in ['TREND_sell_arrow','inst_out_机构出','zhuding_筑顶_confirmed'] if x[c].astype(bool).any()]
+        sig=[c for c in ['TREND_sell_arrow','smart_money_out','topping_confirmed'] if x[c].astype(bool).any()]
         if sig: out.append('EXIT SIGNAL held %s px=%.4f %s'%(s,px,sig))
 if held and mins>=15*60+30: out.append('FLAT BY 15:50 ET: close held '+str(held))
 if mins>=15*60+30: out.append('LAST RUN OF SESSION: send Paper Biz scorecard for the day from /workspace/trading/biztrend-paper-log.md')

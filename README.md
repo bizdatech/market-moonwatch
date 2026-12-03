@@ -32,12 +32,12 @@ The chart indicator lives in `src/engine/bizTrendEngine.ts`. It is a TypeScript 
 What the engine computes from OHLCV bars:
 
 - TREND mid (EMA-of-EMA, length 30) with ATR bands, plus the older breakout buy/sell channel (EMA-of-EMA 26 ± 1.75 × ATR)
-- Institutional volume labels: 机构进 / 机构出 (or INST IN / INST OUT)
-- Pivot reversal labels: 筑底 / 筑顶 when Chinese labels are on, otherwise BOT / TOP. These are drawn on the pivot bar but only known about 5 bars later
+- Institutional volume labels: SMART MONEY IN / SMART MONEY OUT
+- Pivot reversal labels: BOTTOM BUY / TOP SELL. These are drawn on the pivot bar but only known about 5 bars later
 - Breakout and retest markers, trend-flip labels, optional Fibonacci on the latest confirmed swing
 - A 10-factor AlphaX-style bull/bear score, squeeze/ADX/RSI/relative volume, and a dashboard verdict
 
-The offline Python port of the same logic, plus a written spec, lives beside the app (see Companion tools). Do not treat a fresh 筑底 as a live entry until it is confirmed.
+The offline Python port of the same logic, plus a written spec, lives beside the app (see Companion tools). Do not treat a fresh Base Building as a live entry until it is confirmed.
 
 ## Companion tools
 
@@ -51,9 +51,9 @@ These are reference copies for offline signal work. They are not part of the Vit
 ## TODO (engine and trading gaps)
 
 - VWAP-reclaim second-try logic
-- Washout 1h 机构进/筑底 rarely printing near lows
+- Washout 1h Smart Money In/Base Building rarely printing near lows
 - 2x ETF chase/stop on the traded symbol, not the underlying
 - Daily/4H multi-timeframe confirmation helper
 - TV-vs-port verification
-- Treat fresh 筑底 as unconfirmed for ~5 bars
+- Treat fresh Base Building as unconfirmed for ~5 bars
 - Cash-allocation / deep-bid placement

@@ -51,7 +51,7 @@ for s in syms+['ETH-USD']:
             sg[tc]=pd.to_datetime(sg[tc],utc=True).dt.tz_convert(NY)
             recent=sg[sg[tc]>=today-pd.Timedelta(days=1)]
             labs=[]
-            for c in ['inst_in_机构进','zhudi_筑底_confirmed','zhudi_筑底_drawn','TREND_buy_arrow','inst_out_机构出']:
+            for c in ['smart_money_in','base_building_confirmed','base_building_drawn','TREND_buy_arrow','smart_money_out']:
                 if c in sg.columns:
                     for tt in recent[recent[c].astype(bool)][tc]: labs.append(f"{c.split('_')[-1] if 'zhudi' not in c else c}@{str(tt)[5:16]}")
             r['1h_last']=str(sg[tc].iloc[-1])[5:16]; r['1h_labels']=labs

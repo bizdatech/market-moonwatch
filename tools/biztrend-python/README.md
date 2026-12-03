@@ -37,8 +37,8 @@ JSON keys: `close`, `trend_line`, `trend_rising`, `buy_level`, `sell_level`, `ba
 
 Signal columns in `signals/*.csv`:
 - `TREND_buy_arrow`, `TREND_sell_arrow`
-- `inst_in_机构进`, `inst_out_机构出`
-- `zhudi_筑底_confirmed` (on the bar it becomes known) and `zhudi_筑底_drawn` (on the low bar, as TradingView draws it); the same pair for 筑顶
+- `smart_money_in`, `smart_money_out`
+- `base_building_confirmed` (on the bar it becomes known) and `base_building_drawn` (on the low bar, as TradingView draws it); the same pair for Topping
 - `breakout_up/down`, `retest_up/down`, `uptrend_label/downtrend_label`
 - `alphax_long/short`, `alphax_long_warn/short_warn` (orange)
 - context: `trend_line`, bands, `buy_level`, `sell_level`, `bullCF`, `bearCF`, `bullConf`, `bearConf`, `trendDir`, RSI/ADX/ATR, EMAs

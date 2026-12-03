@@ -1,6 +1,6 @@
 //@version=5
 // ============================================================================
-// Biz x Trend v2 DRAFT (Pine v5). TREND line, 买底/卖顶 arrows and Chinese labels only.
+// Biz x Trend v2 DRAFT (Pine v5). TREND line, Bottom Buy/Top Sell arrows and text labels only.
 // Based on biz-x-trend.pine v1.5 (TREND v10 section) + the Biz Trend app engine (v2.4).
 // The AlphaX / Fib / multi-timeframe parts of v1.5 are NOT in this draft.
 //
@@ -8,11 +8,11 @@
 // win = price moves +2% in the signal's direction before -2% against, within 24h)
 //   Overall      : app 45% (72/161)  vs  Pine 43% (63/145)
 //   Sell arrows  : 76% both                  -> the strongest signal
-//   Tops (筑顶)   : app 67% vs Pine 68%       -> reliable
-//   Bottoms (筑底): app 26% vs Pine 20%       -> weak, needs confirmation
+//   Tops (Topping)   : app 67% vs Pine 68%       -> reliable
+//   Bottoms (Base Building): app 26% vs Pine 20%       -> weak, needs confirmation
 //   Buy arrows   : 0% both (app 0/21, Pine 0/18) -> do not trade alone
-//   Sell arrow + 机构出 (2x volume, strong red candle): 92% (22/24) -> high-probability combo
-//   Daily/4H tops and sells were reliable. Nov 21 4H bottom + triangle + 机构进 gained +13%;
+//   Sell arrow + Smart Money Out (2x volume, strong red candle): 92% (22/24) -> high-probability combo
+//   Daily/4H tops and sells were reliable. Nov 21 4H bottom + triangle + Smart Money In gained +13%;
 //   the Nov 5-18 4H bottoms failed.
 //   CAVEATS: one coin, two weeks, during a November downtrend, so buy-side results are biased
 //   by the regime and the sample is small. Paper so far: candle-read track 1 trade +$53.27,
@@ -34,16 +34,16 @@ buyOnFlip  = input.bool(true, "Pine mode: buy arrow when price is above buy leve
 sellOnFlip = input.bool(false, "Pine mode: sell arrow when price is below sell level and line turns down", group="Arrows")
 
 buyConfMode = input.string("Mark unconfirmed", "Buy arrows", options=["Mark unconfirmed", "Only confirmed", "Show all plain"], group="Buy confirmation (buys were 0% in backtest)")
-confBy     = input.string("机构进", "Confirmed by", options=["机构进", "Trend up", "Either"], group="Buy confirmation (buys were 0% in backtest)")
+confBy     = input.string("Smart Money In", "Confirmed by", options=["Smart Money In", "Trend up", "Either"], group="Buy confirmation (buys were 0% in backtest)")
 confWin    = input.int(3, "Confirmation window (bars)", minval=0, maxval=20, group="Buy confirmation (buys were 0% in backtest)")
 
-showCN     = input.bool(true, "Show Chinese labels", group="Labels")
+showCN     = input.bool(true, "Show Text labels", group="Labels")
 tbBand     = input.string("Follow mode", "Tops/bottoms tested against", options=["Follow mode", "Signal channel (Pine)", "Trend band (app)"], group="Labels")
 volLen     = input.int(20, "Volume average length", minval=2, group="Labels")
 volMult    = input.float(2.0, "Institutional volume multiple", step=0.1, group="Labels")
 pivLen     = input.int(5, "Top/bottom pivot length (label drawn this many bars back)", minval=2, group="Labels")
 
-comboWin   = input.int(3, "Sell + 机构出 window (bars, 0 = same candle)", minval=0, maxval=10, group="High-probability sell")
+comboWin   = input.int(3, "Sell + Smart Money Out window (bars, 0 = same candle)", minval=0, maxval=10, group="High-probability sell")
 hiProbOnly = input.bool(false, "Show only high-probability sells (hide plain sell arrows)", group="High-probability sell")
 
 regMode    = input.string("ADX", "Regime method", options=["ADX", "ATR percentile", "Both"], group="Regime")
@@ -110,14 +110,14 @@ bgcolor(bgChop and isChop ? color.new(color.gray, 88) : na, title="CHOP shading"
 
 // ------------------------------ buy confirmation ----------------------------
 recentIn  = ta.barssince(instIn) <= confWin
-buyConfOk = confBy == "机构进" ? recentIn : confBy == "Trend up" ? rising : recentIn or rising
+buyConfOk = confBy == "Smart Money In" ? recentIn : confBy == "Trend up" ? rising : recentIn or rising
 buyConf   = buySig and buyConfOk
 buyUnconf = buySig and not buyConfOk
 showConf   = buyConfMode == "Show all plain" ? buySig : buyConf
 showUnconf = buyConfMode == "Mark unconfirmed" ? buyUnconf : false
 
-plotshape(showConf, "买底 Buy arrow (confirmed)", style=shape.arrowup, location=location.belowbar, color=color.new(upCol, fade), size=size.normal)
-plotshape(showUnconf, "买底 Buy arrow (needs confirmation)", style=shape.arrowup, location=location.belowbar, color=color.new(color.gray, 40), text="?", textcolor=color.gray, size=size.small)
+plotshape(showConf, "Bottom Buy arrow (confirmed)", style=shape.arrowup, location=location.belowbar, color=color.new(upCol, fade), size=size.normal)
+plotshape(showUnconf, "Bottom Buy arrow (needs confirmation)", style=shape.arrowup, location=location.belowbar, color=color.new(color.gray, 40), text="?", textcolor=color.gray, size=size.small)
 
 // ------------------------------ high-probability sell combo -----------------
 var int sellBar  = na
@@ -131,11 +131,11 @@ combo    := combo and (na(comboFor) or comboFor != sellBar)
 if combo
     comboFor := sellBar
 
-plotshape(sellSig and not hiProbOnly, "卖顶 Sell arrow", style=shape.arrowdown, location=location.abovebar, color=color.new(dnCol, fade), size=size.normal)
+plotshape(sellSig and not hiProbOnly, "Top Sell arrow", style=shape.arrowdown, location=location.abovebar, color=color.new(dnCol, fade), size=size.normal)
 if combo
-    label.new(bar_index, high + atrV * 1.6, "卖顶+机构出 ★", style=label.style_label_down, color=color.new(color.orange, fade), textcolor=color.black, size=size.normal, tooltip="Sell arrow + 机构出: 22/24 (92%) on ETH 15m Nov 5-18 2026" + (isChop ? "\nCHOP regime: less reliable" : ""))
+    label.new(bar_index, high + atrV * 1.6, "Top Sell+Smart Money Out ★", style=label.style_label_down, color=color.new(color.orange, fade), textcolor=color.black, size=size.normal, tooltip="Sell arrow + Smart Money Out: 22/24 (92%) on ETH 15m Nov 5-18 2026" + (isChop ? "\nCHOP regime: less reliable" : ""))
 
-// ------------------------------ Chinese labels ------------------------------
+// ------------------------------ Text labels ------------------------------
 useTrendBand = tbBand == "Trend band (app)" or (tbBand == "Follow mode" and not trendFilter)
 tbUp  = useTrendBand ? upper : aUpper
 tbLo  = useTrendBand ? lower : aLower
@@ -143,17 +143,17 @@ pH    = ta.pivothigh(high, pivLen, pivLen)
 pL    = ta.pivotlow(low, pivLen, pivLen)
 topSig = not na(pH) and high[pivLen] > tbUp[pivLen]
 botSig = not na(pL) and low[pivLen] < tbLo[pivLen]
-// a bottom counts as confirmed if 机构进 printed within confWin bars of the pivot candle
+// a bottom counts as confirmed if Smart Money In printed within confWin bars of the pivot candle
 botConf = ta.barssince(instIn) <= pivLen + confWin
 
 if showCN and instIn
-    label.new(bar_index, low - atrV * 0.8, "机构进", style=label.style_none, textcolor=color.new(color.fuchsia, fade), size=size.small)
+    label.new(bar_index, low - atrV * 0.8, "Smart Money In", style=label.style_none, textcolor=color.new(color.fuchsia, fade), size=size.small)
 if showCN and instOut
-    label.new(bar_index, high + atrV * 0.8, "机构出", style=label.style_none, textcolor=color.new(color.fuchsia, fade), size=size.small)
+    label.new(bar_index, high + atrV * 0.8, "Smart Money Out", style=label.style_none, textcolor=color.new(color.fuchsia, fade), size=size.small)
 if showCN and topSig
-    label.new(bar_index - pivLen, high[pivLen] + atrV * 0.8, "筑顶", style=label.style_none, textcolor=color.new(color.aqua, fade), size=size.small)
+    label.new(bar_index - pivLen, high[pivLen] + atrV * 0.8, "Topping", style=label.style_none, textcolor=color.new(color.aqua, fade), size=size.small)
 if showCN and botSig
-    label.new(bar_index - pivLen, low[pivLen] - atrV * 0.8, botConf ? "筑底" : "筑底?", style=label.style_none, textcolor=color.new(color.red, botConf ? fade : 60), size=size.small, tooltip=botConf ? "Bottom with 机构进 nearby" : "Bottom without 机构进: bottoms won only 20-26% in the backtest")
+    label.new(bar_index - pivLen, low[pivLen] - atrV * 0.8, botConf ? "Base Building" : "Base Building?", style=label.style_none, textcolor=color.new(color.red, botConf ? fade : 60), size=size.small, tooltip=botConf ? "Bottom with Smart Money In nearby" : "Bottom without Smart Money In: bottoms won only 20-26% in the backtest")
 
 // ------------------------------ regime / status table -----------------------
 var table info = table.new(position.bottom_right, 2, 6, bgcolor=color.new(color.gray, 40))
@@ -176,9 +176,9 @@ plot(sellLvl, "Sell level", display=display.data_window)
 plot(adxV, "ADX", display=display.data_window)
 
 // ------------------------------ alerts (closed candles only) ----------------
-alertcondition(combo and barstate.isconfirmed, title="High-probability sell (卖顶 + 机构出)", message="BizTrend v2: SELL arrow + 机构出 on {{ticker}} {{interval}} @ {{close}}")
+alertcondition(combo and barstate.isconfirmed, title="High-probability sell (Top Sell + Smart Money Out)", message="BizTrend v2: SELL arrow + Smart Money Out on {{ticker}} {{interval}} @ {{close}}")
 alertcondition(sellSig and barstate.isconfirmed, title="Sell arrow", message="BizTrend v2: sell arrow on {{ticker}} {{interval}} @ {{close}}")
 alertcondition(buyConf and barstate.isconfirmed, title="Buy arrow (confirmed)", message="BizTrend v2: confirmed buy arrow on {{ticker}} {{interval}} @ {{close}}")
 alertcondition(buyUnconf and barstate.isconfirmed, title="Buy arrow (needs confirmation)", message="BizTrend v2: UNCONFIRMED buy arrow on {{ticker}} {{interval}} @ {{close}}")
-alertcondition(topSig and barstate.isconfirmed, title="筑顶 top", message="BizTrend v2: 筑顶 top confirmed on {{ticker}} {{interval}}")
-alertcondition(botSig and barstate.isconfirmed, title="筑底 bottom", message="BizTrend v2: 筑底 bottom confirmed on {{ticker}} {{interval}}")
+alertcondition(topSig and barstate.isconfirmed, title="Topping", message="BizTrend v2: Topping confirmed on {{ticker}} {{interval}}")
+alertcondition(botSig and barstate.isconfirmed, title="Base Building", message="BizTrend v2: Base Building confirmed on {{ticker}} {{interval}}")
