@@ -24,3 +24,36 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## Biz x Trend engine
+
+The chart indicator lives in `src/engine/bizTrendEngine.ts`. It is a TypeScript port of the Biz x Trend Pine script used on TradingView. `defaultSettings.apiKey` is an empty string; provider keys stay in device storage and must not be committed.
+
+What the engine computes from OHLCV bars:
+
+- TREND mid (EMA-of-EMA, length 30) with ATR bands, plus the older breakout buy/sell channel (EMA-of-EMA 26 ± 1.75 × ATR)
+- Institutional volume labels: 机构进 / 机构出 (or INST IN / INST OUT)
+- Pivot reversal labels: 筑底 / 筑顶 when Chinese labels are on, otherwise BOT / TOP. These are drawn on the pivot bar but only known about 5 bars later
+- Breakout and retest markers, trend-flip labels, optional Fibonacci on the latest confirmed swing
+- A 10-factor AlphaX-style bull/bear score, squeeze/ADX/RSI/relative volume, and a dashboard verdict
+
+The offline Python port of the same logic, plus a written spec, lives beside the app (see Companion tools). Do not treat a fresh 筑底 as a live entry until it is confirmed.
+
+## Companion tools
+
+These are reference copies for offline signal work. They are not part of the Vite app build.
+
+- `docs/biz-x-trend-logic.md` — signal-logic spec taken from the Pine script (v1.5)
+- `tools/biztrend-python/` — Python port (`biztrend.py`, `scan.py`, `washout_scan.py`, CSV helpers) and BizTrend v2 draft notes. Generate bar caches locally; raw data folders and large CSVs are not in this repo
+
+`run.ts` from the local moonwatch CLI was not added. It hardcodes `/workspace` paths and imports a standalone engine entry, so putting it at the repo root (or wiring it into `src/`) could confuse or break the Vite app. The Python tools are the supported offline runner.
+
+## TODO (engine and trading gaps)
+
+- VWAP-reclaim second-try logic
+- Washout 1h 机构进/筑底 rarely printing near lows
+- 2x ETF chase/stop on the traded symbol, not the underlying
+- Daily/4H multi-timeframe confirmation helper
+- TV-vs-port verification
+- Treat fresh 筑底 as unconfirmed for ~5 bars
+- Cash-allocation / deep-bid placement

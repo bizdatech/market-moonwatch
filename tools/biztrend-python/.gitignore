@@ -1,0 +1,6 @@
+# Local caches (not part of this repo copy)
+__pycache__/
+*.pyc
+data/
+raw/
+signals/
