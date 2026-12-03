@@ -31,7 +31,6 @@ export type Settings = {
   fib500: boolean;
   fib618: boolean;
   fib786: boolean;
-  chineseLabels: boolean;
   len: number;
   bandMult: number;
   arrowMult: number;
@@ -73,7 +72,6 @@ export const defaultSettings: Settings = {
   fib500: true,
   fib618: true,
   fib786: false,
-  chineseLabels: false,
   len: 30,
   bandMult: 1.5,
   arrowMult: 1.75,
@@ -323,7 +321,6 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
   }
 
   // Reversal, institutional volume, breakout/retest and trend-flip labels.
-  const zh = s.chineseLabels;
   const P = s.pivLen;
   const volsAll = bars.map((b) => b.volume);
   for (let i = 2 * P; i < n; i++) {
@@ -332,7 +329,7 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
       signals.push({
         time: bars[p]!.time,
         price: bars[p]!.high,
-        text: `${zh ? "卖顶" : "TOP"} ${bars[p]!.high.toFixed(2)}`,
+        text: `TOP SELL ${bars[p]!.high.toFixed(2)}`,
         kind: "down",
         color: "#00e5ff",
         pos: "above",
@@ -341,7 +338,7 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
       signals.push({
         time: bars[p]!.time,
         price: bars[p]!.low,
-        text: `${zh ? "买底" : "BOT"} ${bars[p]!.low.toFixed(2)}`,
+        text: `BOTTOM BUY ${bars[p]!.low.toFixed(2)}`,
         kind: "up",
         color: "#ff5252",
         pos: "below",
@@ -358,7 +355,7 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
       signals.push({
         time: b.time,
         price: upBar ? b.low : b.high,
-        text: upBar ? (zh ? "机构进" : "INST IN") : zh ? "机构出" : "INST OUT",
+        text: upBar ? "SMART MONEY IN" : "SMART MONEY OUT",
         kind: "gold",
         color: "#e040fb",
         pos: upBar ? "below" : "above",

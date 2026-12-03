@@ -1,0 +1,184 @@
+//@version=5
+// ============================================================================
+// Biz x Trend v2 DRAFT (Pine v5). TREND line, Bottom Buy/Top Sell arrows and text labels only.
+// Based on biz-x-trend.pine v1.5 (TREND v10 section) + the Biz Trend app engine (v2.4).
+// The AlphaX / Fib / multi-timeframe parts of v1.5 are NOT in this draft.
+//
+// BACKTEST LEARNINGS (ETH 15m, Nov 5-18 2026; Python port of v1.5 on Yahoo data vs app engine;
+// win = price moves +2% in the signal's direction before -2% against, within 24h)
+//   Overall      : app 45% (72/161)  vs  Pine 43% (63/145)
+//   Sell arrows  : 76% both                  -> the strongest signal
+//   Tops (Topping)   : app 67% vs Pine 68%       -> reliable
+//   Bottoms (Base Building): app 26% vs Pine 20%       -> weak, needs confirmation
+//   Buy arrows   : 0% both (app 0/21, Pine 0/18) -> do not trade alone
+//   Sell arrow + Smart Money Out (2x volume, strong red candle): 92% (22/24) -> high-probability combo
+//   Daily/4H tops and sells were reliable. Nov 21 4H bottom + triangle + Smart Money In gained +13%;
+//   the Nov 5-18 4H bottoms failed.
+//   CAVEATS: one coin, two weeks, during a November downtrend, so buy-side results are biased
+//   by the regime and the sample is small. Paper so far: candle-read track 1 trade +$53.27,
+//   Biz paper track 0 trades. Re-test before trusting any of this in an uptrend.
+// ============================================================================
+indicator("Biz x Trend v2 (draft)", shorttitle="BizTrend v2", overlay=true, max_labels_count=500, max_bars_back=500)
+
+// ------------------------------ inputs --------------------------------------
+len        = input.int(30, "Centre length (EMA of EMA)", minval=2, group="TREND line")
+bandLen    = input.int(14, "ATR length", minval=2, group="TREND line")
+bandMult   = input.float(1.5, "Band ATR multiplier", step=0.05, group="TREND line")
+asianCol   = input.bool(true, "Red = rising, Green = falling", group="TREND line")
+
+arrowLen   = input.int(26, "Signal channel length", minval=2, group="Arrows")
+arrowMult  = input.float(1.75, "Signal channel ATR multiplier", step=0.05, group="Arrows")
+sigLevel   = input.float(1.0, "Signal level (1 = channel edge, 0 = centre)", minval=0, maxval=1.5, step=0.1, group="Arrows")
+trendFilter = input.bool(true, "Trend filter (On = Pine mode, Off = app mode: every cross)", group="Arrows")
+buyOnFlip  = input.bool(true, "Pine mode: buy arrow when price is above buy level and line turns up", group="Arrows")
+sellOnFlip = input.bool(false, "Pine mode: sell arrow when price is below sell level and line turns down", group="Arrows")
+
+buyConfMode = input.string("Mark unconfirmed", "Buy arrows", options=["Mark unconfirmed", "Only confirmed", "Show all plain"], group="Buy confirmation (buys were 0% in backtest)")
+confBy     = input.string("Smart Money In", "Confirmed by", options=["Smart Money In", "Trend up", "Either"], group="Buy confirmation (buys were 0% in backtest)")
+confWin    = input.int(3, "Confirmation window (bars)", minval=0, maxval=20, group="Buy confirmation (buys were 0% in backtest)")
+
+showCN     = input.bool(true, "Show Text labels", group="Labels")
+tbBand     = input.string("Follow mode", "Tops/bottoms tested against", options=["Follow mode", "Signal channel (Pine)", "Trend band (app)"], group="Labels")
+volLen     = input.int(20, "Volume average length", minval=2, group="Labels")
+volMult    = input.float(2.0, "Institutional volume multiple", step=0.1, group="Labels")
+pivLen     = input.int(5, "Top/bottom pivot length (label drawn this many bars back)", minval=2, group="Labels")
+
+comboWin   = input.int(3, "Sell + Smart Money Out window (bars, 0 = same candle)", minval=0, maxval=10, group="High-probability sell")
+hiProbOnly = input.bool(false, "Show only high-probability sells (hide plain sell arrows)", group="High-probability sell")
+
+regMode    = input.string("ADX", "Regime method", options=["ADX", "ATR percentile", "Both"], group="Regime")
+adxLen     = input.int(14, "ADX length", minval=2, group="Regime")
+adxThr     = input.float(22, "ADX trend threshold", minval=5, step=1, group="Regime")
+atrPctLen  = input.int(100, "ATR percentile lookback", minval=20, group="Regime")
+atrPctMin  = input.float(30, "ATR percentile below this = chop (untested default)", minval=0, maxval=100, group="Regime")
+dimChop    = input.bool(true, "Dim signals in CHOP", group="Regime")
+bgChop     = input.bool(false, "Shade background in CHOP", group="Regime")
+showTable  = input.bool(true, "Show regime table", group="Regime")
+
+// ------------------------------ TREND line ----------------------------------
+mid    = ta.ema(ta.ema(close, len), len)
+atrV   = ta.atr(bandLen)
+upper  = mid + atrV * bandMult
+lower  = mid - atrV * bandMult
+rising = mid > mid[1]
+upCol  = asianCol ? color.red : color.green
+dnCol  = asianCol ? color.green : color.red
+
+plot(mid, "TREND Outline", color=color.new(color.black, 30), linewidth=6)
+plot(mid, "TREND Centre", color=rising ? upCol : dnCol, linewidth=4)
+plot(upper, "TREND Upper", color=#b05cff, style=plot.style_circles, linewidth=2)
+plot(lower, "TREND Lower", color=#b05cff, style=plot.style_circles, linewidth=2)
+
+// ------------------------------ signal channel / arrows ---------------------
+aMid    = ta.ema(ta.ema(close, arrowLen), arrowLen)
+aOff    = atrV * arrowMult
+aUpper  = aMid + aOff
+aLower  = aMid - aOff
+buyLvl  = aMid + aOff * sigLevel
+sellLvl = aMid - aOff * sigLevel
+
+buyCross  = ta.crossover(close, buyLvl)
+sellCross = ta.crossunder(close, sellLvl)
+buyState  = close > buyLvl and rising
+sellState = close < sellLvl and not rising
+buyFlip   = buyState and not buyState[1]
+sellFlip  = sellState and not sellState[1]
+
+buySig  = trendFilter ? (buyOnFlip  ? buyFlip  : buyCross and rising)      : buyCross
+sellSig = trendFilter ? (sellOnFlip ? sellFlip : sellCross and not rising) : sellCross
+
+// ------------------------------ institutional volume ------------------------
+volAvg   = ta.sma(volume, volLen)
+rng      = high - low
+bigVol   = volume > volAvg * volMult
+strongUp = rng > 0 and close > open and (close - low) / rng > 0.7
+strongDn = rng > 0 and close < open and (high - close) / rng > 0.7
+// Pine mode needs a strong candle; app mode only needs the candle colour.
+instIn   = bigVol and (trendFilter ? strongUp : close >= open)
+instOut  = bigVol and (trendFilter ? strongDn : close < open)
+instOutStrong = bigVol and strongDn   // the combo always uses the strict (strong red) version
+
+// ------------------------------ regime (TREND vs CHOP) ----------------------
+[diP, diM, adxV] = ta.dmi(adxLen, adxLen)
+atrPct   = ta.percentrank(atrV / close, atrPctLen)
+adxTrend = adxV > adxThr
+volTrend = atrPct >= atrPctMin
+isTrend  = regMode == "ADX" ? adxTrend : regMode == "ATR percentile" ? volTrend : adxTrend and volTrend
+isChop   = not isTrend
+fade     = dimChop and isChop ? 65 : 0
+bgcolor(bgChop and isChop ? color.new(color.gray, 88) : na, title="CHOP shading")
+
+// ------------------------------ buy confirmation ----------------------------
+recentIn  = ta.barssince(instIn) <= confWin
+buyConfOk = confBy == "Smart Money In" ? recentIn : confBy == "Trend up" ? rising : recentIn or rising
+buyConf   = buySig and buyConfOk
+buyUnconf = buySig and not buyConfOk
+showConf   = buyConfMode == "Show all plain" ? buySig : buyConf
+showUnconf = buyConfMode == "Mark unconfirmed" ? buyUnconf : false
+
+plotshape(showConf, "Bottom Buy arrow (confirmed)", style=shape.arrowup, location=location.belowbar, color=color.new(upCol, fade), size=size.normal)
+plotshape(showUnconf, "Bottom Buy arrow (needs confirmation)", style=shape.arrowup, location=location.belowbar, color=color.new(color.gray, 40), text="?", textcolor=color.gray, size=size.small)
+
+// ------------------------------ high-probability sell combo -----------------
+var int sellBar  = na
+var int comboFor = na
+if sellSig
+    sellBar := bar_index
+recentOut = ta.barssince(instOutStrong) <= comboWin
+inWin     = not na(sellBar) and bar_index - sellBar <= comboWin
+combo     = (sellSig and recentOut) or (instOutStrong and inWin)
+combo    := combo and (na(comboFor) or comboFor != sellBar)
+if combo
+    comboFor := sellBar
+
+plotshape(sellSig and not hiProbOnly, "Top Sell arrow", style=shape.arrowdown, location=location.abovebar, color=color.new(dnCol, fade), size=size.normal)
+if combo
+    label.new(bar_index, high + atrV * 1.6, "Top Sell+Smart Money Out ★", style=label.style_label_down, color=color.new(color.orange, fade), textcolor=color.black, size=size.normal, tooltip="Sell arrow + Smart Money Out: 22/24 (92%) on ETH 15m Nov 5-18 2026" + (isChop ? "\nCHOP regime: less reliable" : ""))
+
+// ------------------------------ Text labels ------------------------------
+useTrendBand = tbBand == "Trend band (app)" or (tbBand == "Follow mode" and not trendFilter)
+tbUp  = useTrendBand ? upper : aUpper
+tbLo  = useTrendBand ? lower : aLower
+pH    = ta.pivothigh(high, pivLen, pivLen)
+pL    = ta.pivotlow(low, pivLen, pivLen)
+topSig = not na(pH) and high[pivLen] > tbUp[pivLen]
+botSig = not na(pL) and low[pivLen] < tbLo[pivLen]
+// a bottom counts as confirmed if Smart Money In printed within confWin bars of the pivot candle
+botConf = ta.barssince(instIn) <= pivLen + confWin
+
+if showCN and instIn
+    label.new(bar_index, low - atrV * 0.8, "Smart Money In", style=label.style_none, textcolor=color.new(color.fuchsia, fade), size=size.small)
+if showCN and instOut
+    label.new(bar_index, high + atrV * 0.8, "Smart Money Out", style=label.style_none, textcolor=color.new(color.fuchsia, fade), size=size.small)
+if showCN and topSig
+    label.new(bar_index - pivLen, high[pivLen] + atrV * 0.8, "Topping", style=label.style_none, textcolor=color.new(color.aqua, fade), size=size.small)
+if showCN and botSig
+    label.new(bar_index - pivLen, low[pivLen] - atrV * 0.8, botConf ? "Base Building" : "Base Building?", style=label.style_none, textcolor=color.new(color.red, botConf ? fade : 60), size=size.small, tooltip=botConf ? "Bottom with Smart Money In nearby" : "Bottom without Smart Money In: bottoms won only 20-26% in the backtest")
+
+// ------------------------------ regime / status table -----------------------
+var table info = table.new(position.bottom_right, 2, 6, bgcolor=color.new(color.gray, 40))
+if barstate.islast and showTable
+    table.cell(info, 0, 0, "Mode", text_color=color.white)
+    table.cell(info, 1, 0, trendFilter ? "Pine (trend filter)" : "App (no filter)", text_color=color.white)
+    table.cell(info, 0, 1, "Regime", text_color=color.white)
+    table.cell(info, 1, 1, isTrend ? "TREND" : "CHOP", text_color=color.white, bgcolor=isTrend ? color.new(color.teal, 20) : color.new(color.orange, 20))
+    table.cell(info, 0, 2, "ADX", text_color=color.white)
+    table.cell(info, 1, 2, str.tostring(adxV, "#.0") + " (thr " + str.tostring(adxThr, "#") + ")", text_color=color.white)
+    table.cell(info, 0, 3, "ATR percentile", text_color=color.white)
+    table.cell(info, 1, 3, str.tostring(atrPct, "#") + "%", text_color=color.white)
+    table.cell(info, 0, 4, "TREND line", text_color=color.white)
+    table.cell(info, 1, 4, str.tostring(mid, "#.##") + (rising ? " rising" : " falling"), text_color=color.white)
+    table.cell(info, 0, 5, "Note", text_color=color.white)
+    table.cell(info, 1, 5, isChop ? "CHOP: signals less reliable" : "Sells/tops strongest; buys need confirmation", text_color=color.white)
+
+plot(buyLvl, "Buy level", display=display.data_window)
+plot(sellLvl, "Sell level", display=display.data_window)
+plot(adxV, "ADX", display=display.data_window)
+
+// ------------------------------ alerts (closed candles only) ----------------
+alertcondition(combo and barstate.isconfirmed, title="High-probability sell (Top Sell + Smart Money Out)", message="BizTrend v2: SELL arrow + Smart Money Out on {{ticker}} {{interval}} @ {{close}}")
+alertcondition(sellSig and barstate.isconfirmed, title="Sell arrow", message="BizTrend v2: sell arrow on {{ticker}} {{interval}} @ {{close}}")
+alertcondition(buyConf and barstate.isconfirmed, title="Buy arrow (confirmed)", message="BizTrend v2: confirmed buy arrow on {{ticker}} {{interval}} @ {{close}}")
+alertcondition(buyUnconf and barstate.isconfirmed, title="Buy arrow (needs confirmation)", message="BizTrend v2: UNCONFIRMED buy arrow on {{ticker}} {{interval}} @ {{close}}")
+alertcondition(topSig and barstate.isconfirmed, title="Topping", message="BizTrend v2: Topping confirmed on {{ticker}} {{interval}}")
+alertcondition(botSig and barstate.isconfirmed, title="Base Building", message="BizTrend v2: Base Building confirmed on {{ticker}} {{interval}}")
