@@ -7,6 +7,7 @@ export type Settings = {
   labels: boolean;
   ema: boolean;
   volume: boolean;
+  vwap: boolean;
   dashboard: boolean;
   trendBox: boolean;
   diagnostic: boolean;
@@ -48,9 +49,10 @@ export const defaultSettings: Settings = {
   labels: true,
   ema: true,
   volume: true,
-  dashboard: true,
-  trendBox: true,
-  diagnostic: true,
+  vwap: true,
+  dashboard: false,
+  trendBox: false,
+  diagnostic: false,
   swingLength: 10,
   trendSwingLen: 12,
   emaFast: 21,
