@@ -38,7 +38,7 @@ use the editor.
 - Keep live scheduling in `src/lib/liveRefresh.ts` and update chart series without recreating charts on data refresh so zoom/pan survives.
 - Split comparison charts share the toolbar timeframe but load only on open/symbol/timeframe change or their own manual refresh, so ETF requests never follow the main live timer.
 
-- US stock tickers route only to Alpaca and Twelve Data; Binance is used only for symbols ending in USDT, because same-named crypto tokens (e.g. AXTI) load unrelated charts.
+- Separate `stocks` and `crypto` asset modes in `fetchHybrid`: `stocks` mode routes only to Alpaca, Twelve Data, and Yahoo (auto-falling back on 401 across providers to Yahoo without hitting Twelve Data during live polls), while `crypto` mode routes explicitly to Binance Spot/Futures (`*USDT`).
 - Paired leveraged ETFs (from ETF_PAIRS) prefer Twelve Data, then Alpaca, because Alpaca's free IEX feed shows stale prices for thinly traded ETFs.
 - Keep Twelve Data quota as a clearly labelled device/origin request estimate with UTC-day rollover, not an account-wide usage claim; never store keys in quota records.
 - Keep favorites ordered in device storage and derive eight quick slots plus an overflow drawer, so existing saved symbols are not discarded.

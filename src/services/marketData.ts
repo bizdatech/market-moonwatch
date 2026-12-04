@@ -1,6 +1,7 @@
 import type { ApiKeys } from "@/lib/apiKeys";
 import { recordTwelveRequest } from "@/lib/twelveQuota";
 export type Timeframe = "15m" | "1h" | "2h" | "3h" | "4h" | "1D";
+export type AssetMode = "stocks" | "crypto";
 export type Bar = { time: number; open: number; high: number; low: number; close: number; volume: number };
 export type Feed = "Yahoo (free)" | "Alpaca Extended" | "Alpaca RTH" | "Binance 24/7" | "Twelve Data Backup" | "Twelve Data (ETF)" | "Demo";
 export type MarketResult = {
@@ -8,6 +9,7 @@ export type MarketResult = {
   source: "demo" | "binance" | "twelve" | "alpaca" | "yahoo";
   loadedAt: number;
   feed?: Feed;
+  notice?: string;
 };
 export const TIMEFRAMES: Timeframe[] = ["15m", "1h", "2h", "3h", "4h", "1D"];
 export const HISTORY_BARS: Record<Timeframe, number> = { "15m": 2500, "1h": 2000, "2h": 2000, "3h": 1500, "4h": 1500, "1D": 800 };
@@ -92,7 +94,7 @@ export async function fetchMarketData(
     `${crypto ? "https://data-api.binance.vision/api/v3/klines" : "https://api.twelvedata.com/time_series"}?${query}`,
     signal ? { signal } : {},
   );
-  if (!response.ok) throw new Error(`Market provider returned ${response.status}. Try Refresh again.`);
+  if (!response.ok) throw new ProviderError(`Market provider returned ${response.status}. Try Refresh again.`, response.status);
   const json = await response.json();
   let bars: Bar[];
   if (crypto) {
@@ -106,7 +108,7 @@ export async function fetchMarketData(
       volume: Number(row[5]),
     }));
   } else {
-    if (!Array.isArray(json.values)) throw new Error(json.message ?? "No stock data returned. Check your API key.");
+    if (!Array.isArray(json.values)) throw new ProviderError(json.message ?? "No stock data returned. Check your API key.", Number(json.code) || 0);
     bars = json.values
       .map((row: Record<string, string>) => ({
         time: parseProviderTime(row["datetime"] ?? ""),
@@ -216,6 +218,13 @@ export class ProviderError extends Error {
   ) {
     super(message);
   }
+}
+export function isUnauthorizedError(err: unknown): boolean {
+  return (err instanceof ProviderError && err.status === 401) || (err instanceof Error && /\b401\b/.test(err.message));
+}
+export function toBinancePair(symbol: string): string {
+  const s = normalizeSymbol(symbol);
+  return s.endsWith("USDT") ? s : `${s}USDT`;
 }
 const clean = (bars: Bar[]) => {
   const out = bars
@@ -347,56 +356,73 @@ export async function fetchHybrid(
   symbol: string,
   tf: Timeframe,
   keys: ApiKeys,
-  opts: { force?: boolean; signal?: AbortSignal; now?: Date; allowTwelve?: boolean } = {},
+  opts: { force?: boolean; signal?: AbortSignal; now?: Date; allowTwelve?: boolean; mode?: AssetMode } = {},
 ): Promise<MarketResult> {
-  const id = `${symbol}_${tf}`;
+  const useBinance = opts.mode === "crypto" || (!opts.mode && symbol.endsWith("USDT"));
+  const id = `${useBinance ? "crypto" : "stocks"}_${symbol}_${tf}`;
   const hit = hybridCache.get(id);
   if (!opts.force && hit && Date.now() - hit.at < HYBRID_CACHE_MS) return hit.value;
   const session = usSession(opts.now);
   const sig = opts.signal;
-  type Step = [Feed, MarketResult["source"], () => Promise<Bar[]>];
+  type Step = [Feed, MarketResult["source"], string, () => Promise<Bar[]>];
   const alpaca: Step = [
     session === "rth" ? "Alpaca RTH" : "Alpaca Extended",
     "alpaca",
+    "Alpaca",
     () => fetchAlpaca(symbol, tf, opts.allowTwelve === false ? { ...keys, twelve: "" } : keys, sig),
   ];
-  const td: Step = ["Twelve Data Backup", "twelve", () => twelve(symbol, tf, keys, sig)];
-  // Stocks never query Binance: same-named crypto tokens (e.g. AXTI) would load an unrelated chart.
-  const yahoo: Step = ["Yahoo (free)", "yahoo", () => fetchYahoo(symbol, tf, sig)];
+  const td: Step = ["Twelve Data Backup", "twelve", "Twelve Data", () => twelve(symbol, tf, keys, sig)];
+  // Stocks never query Binance: only explicit crypto mode or USDT pairs route to Binance.
+  const yahoo: Step = ["Yahoo (free)", "yahoo", "Yahoo", () => fetchYahoo(symbol, tf, sig)];
   const keyed: Step[] = !keys.alpacaId && !keys.twelve ? []
     : opts.allowTwelve === false ? [alpaca]
     : isLeveragedETF(symbol) && keys.twelve
-      ? [["Twelve Data (ETF)", "twelve", () => twelve(symbol, tf, keys, sig)], alpaca]
+      ? [["Twelve Data (ETF)", "twelve", "Twelve Data", () => twelve(symbol, tf, keys, sig)], alpaca]
       : [alpaca, td];
   // Yahoo is the keyless default and the last fallback behind any configured keys.
-  const chain: Step[] = symbol.endsWith("USDT")
-    ? [["Binance 24/7", "binance", () => fetchBinance(symbol, tf, false, sig)]]
+  const pair = toBinancePair(symbol);
+  const chain: Step[] = useBinance
+    ? [
+        ["Binance 24/7", "binance", "Binance Spot", () => fetchBinance(pair, tf, false, sig)],
+        ["Binance 24/7", "binance", "Binance Futures", () => fetchBinance(pair, tf, true, sig)],
+      ]
     : opts.allowTwelve === false && keyed.length ? keyed : [...keyed, yahoo];
   let lastError: unknown = null;
-  for (const [feed, source, run] of chain) {
+  const authFailed: string[] = [];
+  let yahooAdded = chain.includes(yahoo);
+  for (let i = 0; i < chain.length; i++) {
+    const step = chain[i];
+    if (!step) continue;
+    const [feed, source, label, run] = step;
     try {
-      const value: MarketResult = { bars: await run(), source, feed, loadedAt: Date.now() };
+      const notice = authFailed.length ? `${authFailed.join(" & ")} returned 401 — switched to ${feed}` : undefined;
+      const value: MarketResult = { bars: await run(), source, feed, loadedAt: Date.now(), ...(notice ? { notice } : {}) };
       hybridCache.set(id, { at: Date.now(), value });
       return value;
     } catch (e) {
       if (sig?.aborted) throw e;
       lastError = e;
+      if (isUnauthorizedError(e)) {
+        if (!authFailed.includes(label)) authFailed.push(label);
+        if (!useBinance && !yahooAdded) { chain.push(yahoo); yahooAdded = true; }
+      }
     }
   }
   throw lastError instanceof Error ? lastError : new ProviderError("All market sources failed");
 }
 /** MTF load: sequential with 250ms stagger and cached results to reduce rate-limit pressure. */
-export async function fetchHybridMTF(symbol: string, keys: ApiKeys): Promise<Record<Timeframe, MarketResult>> {
+export async function fetchHybridMTF(symbol: string, keys: ApiKeys, mode?: AssetMode): Promise<Record<Timeframe, MarketResult>> {
   const out = {} as Record<Timeframe, MarketResult>;
+  const isCrypto = mode === "crypto" || (!mode && symbol.endsWith("USDT"));
   for (const [i, tf] of TIMEFRAMES.entries()) {
-    if (i) await new Promise((r) => setTimeout(r, keys.twelve && !symbol.endsWith("USDT") ? 8100 : 250));
-    out[tf] = await fetchHybrid(symbol, tf, keys);
+    if (i) await new Promise((r) => setTimeout(r, keys.twelve && !isCrypto ? 8100 : 250));
+    out[tf] = await fetchHybrid(symbol, tf, keys, mode ? { mode } : {});
   }
   return out;
 }
 /** Live polling allowed: crypto 24/7, US stocks 4:00 AM–8:00 PM ET weekdays (or via Binance feed). */
-export function liveAllowed(symbol: string, feed: Feed | undefined, now: Date = new Date()) {
-  return symbol.endsWith("USDT") || feed === "Binance 24/7" || usSession(now) !== "closed";
+export function liveAllowed(symbol: string, feed: Feed | undefined, now: Date = new Date(), mode?: AssetMode) {
+  return mode === "crypto" || symbol.endsWith("USDT") || feed === "Binance 24/7" || usSession(now) !== "closed";
 }
 export const ETF_PAIRS: Record<string, string[]> = {
   AMAT: ["AMA"],
