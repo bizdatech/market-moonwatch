@@ -14,4 +14,9 @@ describe("App routing", () => {
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
+  it("keeps crypto on its own page", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    expect(router.matchRoutes('/crypto').at(-1)?.routeId).toBe('/crypto');
+    expect(router.matchRoutes('/').at(-1)?.routeId).toBe('/');
+  });
 });

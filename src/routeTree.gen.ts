@@ -10,11 +10,17 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CryptoRouteImport } from './routes/crypto'
 import { Route as ApiYahooRouteImport } from './routes/api.yahoo'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CryptoRoute = CryptoRouteImport.update({
+  id: '/crypto',
+  path: '/crypto',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiYahooRoute = ApiYahooRouteImport.update({
@@ -25,27 +31,31 @@ const ApiYahooRoute = ApiYahooRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/crypto': typeof CryptoRoute
   '/api/yahoo': typeof ApiYahooRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/crypto': typeof CryptoRoute
   '/api/yahoo': typeof ApiYahooRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/crypto': typeof CryptoRoute
   '/api/yahoo': typeof ApiYahooRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/yahoo'
+  fullPaths: '/' | '/crypto' | '/api/yahoo'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/yahoo'
-  id: '__root__' | '/' | '/api/yahoo'
+  to: '/' | '/crypto' | '/api/yahoo'
+  id: '__root__' | '/' | '/crypto' | '/api/yahoo'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CryptoRoute: typeof CryptoRoute
   ApiYahooRoute: typeof ApiYahooRoute
 }
 
@@ -56,6 +66,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/crypto': {
+      id: '/crypto'
+      path: '/crypto'
+      fullPath: '/crypto'
+      preLoaderRoute: typeof CryptoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/yahoo': {
@@ -70,6 +87,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CryptoRoute: CryptoRoute,
   ApiYahooRoute: ApiYahooRoute,
 }
 export const routeTree = rootRouteImport

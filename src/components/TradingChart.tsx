@@ -3,6 +3,7 @@ import { createChart, ColorType, LineStyle, type UTCTimestamp, type IChartApi, t
 import type { Bar } from "@/services/marketData";
 import type { EngineOutput, Settings } from "@/engine/bizTrendEngine";
 import { vwapSeries } from "@/engine/analysis";
+import { anchoredRange, latestCandleRange } from "@/lib/chartViewport";
 
 export type ChartCommand = "in" | "out" | "fit" | "latest";
 
@@ -82,7 +83,7 @@ export function TradingChart({
         borderColor: rgb("--border"),
         timeVisible: true,
         secondsVisible: false,
-        rightOffset: element.clientWidth > 760 ? 62 : 8,
+        rightOffset: 60,
         barSpacing: 6,
         fixLeftEdge: false,
       },
@@ -117,16 +118,26 @@ export function TradingChart({
     const vwapLine = chart.addLineSeries({ ...lineOptions, color: "#38bdf8", lineWidth: 2, lineStyle: LineStyle.Solid, title: "VWAP" });
 
     let currentKey: string | null = null;
-    let prevLen = 0;
+    let firstTime: number | undefined;
     let timeIndex = new Map<number, number>();
     let queueDraw = () => {};
 
     update.current = () => {
       const { bars, engine, settings, viewKey } = latest.current;
-      if (!bars.length || !engine) return;
+      if (!bars.length || !engine) {
+        if (currentKey !== viewKey) {
+          for (const series of [candles, volume, fast, slow, long, vwapLine]) series.setData([]);
+          candles.setMarkers([]);
+          currentKey = null;
+          firstTime = undefined;
+          queueDraw();
+        }
+        return;
+      }
 
       timeIndex = new Map(bars.map((b, i) => [b.time, i]));
       const range = chart.timeScale().getVisibleLogicalRange();
+      const shift = firstTime === undefined ? 0 : (timeIndex.get(firstTime) ?? 0);
 
       candles.setData(bars.map((b) => ({ ...b, time: b.time as UTCTimestamp })));
       volume.applyOptions({ visible: settings.volume });
@@ -147,7 +158,7 @@ export function TradingChart({
         series.setData(points.map((b) => ({ ...b, time: b.time as UTCTimestamp })));
       }
 
-      const intraday = bars.length > 1 && bars[1]!.time - bars[0]!.time < 80_000;
+      const intraday = bars[1] !== undefined && bars[0] !== undefined && bars[1].time - bars[0].time < 80_000;
       vwapLine.applyOptions({ visible: settings.vwap && intraday });
       // The first point of each session is transparent so the line never joins one day's VWAP to the next.
       vwapLine.setData(
@@ -169,13 +180,13 @@ export function TradingChart({
           : [],
       );
 
-      const reframe = currentKey !== viewKey || Math.abs(bars.length - prevLen) > 50;
-      prevLen = bars.length;
-      if (!reframe && range) chart.timeScale().setVisibleLogicalRange(range);
+      const reframe = currentKey !== viewKey;
+      firstTime = bars[0]?.time;
+      if (!reframe && range) chart.timeScale().setVisibleLogicalRange(anchoredRange(range, shift));
       else {
+        chart.priceScale("right").applyOptions({ autoScale: true });
         chart.timeScale().resetTimeScale();
-        // Open on the most recent ~150 candles instead of the whole loaded history.
-        if (bars.length > 150) chart.timeScale().setVisibleLogicalRange({ from: bars.length - 150, to: bars.length + 8 });
+        chart.timeScale().setVisibleLogicalRange(latestCandleRange(bars.length));
       }
       currentKey = viewKey;
       queueDraw();
@@ -192,7 +203,6 @@ export function TradingChart({
     const draw = () => {
       const { bars, engine, settings } = latest.current;
       if (!ctx) return;
-      if (!engine) return;
 
       const w = element.clientWidth;
       const h = element.clientHeight;
@@ -206,6 +216,7 @@ export function TradingChart({
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
+      if (!engine) return;
 
       const edge = w - chart.priceScale("right").width();
       const range = chart.timeScale().getVisibleLogicalRange();

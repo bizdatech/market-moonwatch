@@ -45,3 +45,6 @@ use the editor.
 - Request deeper history through the provider service, paginate within provider caps, and aggregate unsupported 3H candles from real 1H OHLCV without fabricating missing sessions.
 - Coalesce overlay draws on data, visible-range, resize and drag events with capped pixel density; idle/offscreen charts must not run continuous drawing loops.
 - Main live refresh never requests Twelve Data and excludes leveraged ETFs; explicit refresh can use provider fallback to preserve daily quota.
+
+- Share the trading UI in TradingWorkspace with route-owned asset mode: / is stocks and /crypto is crypto, with separate device watchlists to prevent cross-market mixing.
+- Associate loaded bars with their symbol/timeframe key; reset both chart axes only when that identity changes, and preserve the time anchor on same-view history refreshes to avoid stale prices and viewport jumps.

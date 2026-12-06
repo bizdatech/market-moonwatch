@@ -4,26 +4,26 @@ import { Button } from "@/components/ui/button";
 import { scanSymbol, type ScanResult } from "@/lib/scan";
 import type { Settings } from "@/engine/bizTrendEngine";
 import type { ApiKeys } from "@/lib/apiKeys";
-import { normalizeSymbol } from "@/services/marketData";
+import { normalizeSymbol, type AssetMode } from "@/services/marketData";
 import { ConfirmationBadge, SignalChip } from "./SignalBadges";
 
 export const SIGNAL_WATCH_DEFAULT = ["SOFI", "SPCH", "SPCX", "AXTL", "AXTI", "AMA", "AMAT", "SOXL", "COHX", "COHR", "WDCX", "WDC", "METU", "ETHU", "QQQ"];
 export const SIGNAL_WATCH_STORAGE = "moonwatch-signal-watchlist-v1";
 const REFRESH_MS = 300_000;
 
-export function loadSignalWatch(): string[] {
+export function loadSignalWatch(mode: AssetMode = 'stocks'): string[] {
   try {
-    const raw = localStorage.getItem(SIGNAL_WATCH_STORAGE);
+    const raw = localStorage.getItem(mode === 'crypto' ? 'moonwatch-crypto-signal-watchlist-v1' : SIGNAL_WATCH_STORAGE);
     const list = raw ? JSON.parse(raw) : null;
     if (Array.isArray(list)) return [...new Set(list.map((s) => normalizeSymbol(String(s))).filter(Boolean))].slice(0, 40);
   } catch { /* storage unavailable */ }
-  return SIGNAL_WATCH_DEFAULT;
+  return mode === 'crypto' ? ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'] : SIGNAL_WATCH_DEFAULT;
 }
 
 type Row = { data?: ScanResult; error?: string; loading?: boolean };
 
-export function SignalWatchlist({ active, onSelect, getKeys, settings }: { active: string; onSelect: (symbol: string) => void; getKeys: () => ApiKeys; settings: Settings }) {
-  const [symbols, setSymbols] = useState<string[]>(SIGNAL_WATCH_DEFAULT);
+export function SignalWatchlist({ active, onSelect, getKeys, settings, mode = 'stocks' }: { mode?: AssetMode; active: string; onSelect: (symbol: string) => void; getKeys: () => ApiKeys; settings: Settings }) {
+  const [symbols, setSymbols] = useState<string[]>(mode === 'crypto' ? ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'] : SIGNAL_WATCH_DEFAULT);
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [draft, setDraft] = useState("");
   const [ready, setReady] = useState(false);
@@ -31,8 +31,8 @@ export function SignalWatchlist({ active, onSelect, getKeys, settings }: { activ
   settingsRef.current = settings;
   const run = useRef(0);
 
-  useEffect(() => { setSymbols(loadSignalWatch()); setReady(true); }, []);
-  const persist = (list: string[]) => { setSymbols(list); try { localStorage.setItem(SIGNAL_WATCH_STORAGE, JSON.stringify(list)); } catch { /* ignore */ } };
+  useEffect(() => { setSymbols(loadSignalWatch(mode)); setReady(true); }, []);
+  const persist = (list: string[]) => { setSymbols(list); try { localStorage.setItem(mode === 'crypto' ? 'moonwatch-crypto-signal-watchlist-v1' : SIGNAL_WATCH_STORAGE, JSON.stringify(list)); } catch { /* ignore */ } };
 
   const scan = useCallback(async (list: string[], force: boolean) => {
     const id = ++run.current;
@@ -41,7 +41,7 @@ export function SignalWatchlist({ active, onSelect, getKeys, settings }: { activ
     const worker = async () => {
       for (let s = queue.shift(); s; s = queue.shift()) {
         try {
-          const data = await scanSymbol(s, getKeys(), settingsRef.current, { force });
+          const data = await scanSymbol(s, getKeys(), settingsRef.current, { force, mode });
           if (id === run.current) setRows((p) => ({ ...p, [s]: { data } }));
         } catch (e) {
           if (id === run.current) setRows((p) => ({ ...p, [s]: { ...(p[s]?.data ? { data: p[s]!.data! } : {}), error: e instanceof Error ? e.message : "Failed" } }));
@@ -49,7 +49,7 @@ export function SignalWatchlist({ active, onSelect, getKeys, settings }: { activ
       }
     };
     await Promise.all([worker(), worker(), worker()]);
-  }, [getKeys]);
+  }, [getKeys, mode]);
 
   const key = symbols.join(",");
   useEffect(() => {
@@ -61,7 +61,8 @@ export function SignalWatchlist({ active, onSelect, getKeys, settings }: { activ
   }, [key, ready, scan]);
 
   const add = () => {
-    const s = normalizeSymbol(draft);
+    const raw = normalizeSymbol(draft);
+    const s = mode === 'crypto' && raw && !raw.endsWith('USDT') ? `${raw}USDT` : raw;
     setDraft("");
     if (s && !symbols.includes(s)) persist([...symbols, s]);
   };
@@ -73,7 +74,7 @@ export function SignalWatchlist({ active, onSelect, getKeys, settings }: { activ
     <form className="sw-add" onSubmit={(e) => { e.preventDefault(); add(); }}>
       <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Add ticker" aria-label="Add ticker to watchlist" maxLength={12} />
       <Button type="submit" variant="outline" size="sm">Add</Button>
-      <Button type="button" variant="ghost" size="sm" title="Restore the default list" onClick={() => persist(SIGNAL_WATCH_DEFAULT)}>Reset</Button>
+      <Button type="button" variant="ghost" size="sm" title="Restore the default list" onClick={() => persist(mode === 'crypto' ? ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'] : SIGNAL_WATCH_DEFAULT)}>Reset</Button>
     </form>
     <div className="sw-list">{symbols.map((s) => {
       const r = rows[s]; const d = r?.data;
