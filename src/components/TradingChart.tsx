@@ -29,11 +29,13 @@ export function TradingChart({
 
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const priceTag = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const element = host.current;
     const overlay = canvas.current;
-    if (!element || !overlay) return;
+    const tag = priceTag.current;
+    if (!element || !overlay || !tag) return;
 
     const css = getComputedStyle(document.documentElement);
     const color = (token: string) => css.getPropertyValue(token).trim();
@@ -123,6 +125,7 @@ export function TradingChart({
     let queueDraw = () => {};
 
     update.current = () => {
+      tag.hidden = true;
       const { bars, engine, settings, viewKey } = latest.current;
       if (!bars.length || !engine) {
         if (currentKey !== viewKey) {
@@ -430,14 +433,53 @@ export function TradingChart({
       };
       frame = requestAnimationFrame(render);
     };
-    const downEvent = () => { dragging = true; queueDraw(); };
-    const moveEvent = () => { if (dragging) queueDraw(); };
-    const upEvent = () => { dragging = false; queueDraw(); };
+    // Read the actual pointer height, not the magnet-snapped candle price.
+    // Direct DOM updates avoid rerendering the workspace on every movement.
+    let touchPointer: number | null = null;
+    const hidePrice = () => { tag.hidden = true; };
+    const showPrice = (event: PointerEvent) => {
+      const rect = element.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const width = element.clientWidth - chart.priceScale('right').width();
+      const height = element.clientHeight - chart.timeScale().height();
+      if (!latest.current.bars.length || x < 0 || x >= width || y < 0 || y >= height) {
+        hidePrice();
+        return;
+      }
+      const price = candles.coordinateToPrice(y);
+      if (price === null || !Number.isFinite(price)) { hidePrice(); return; }
+      const digits = Math.abs(price) < 1 ? 6 : Math.abs(price) < 10 ? 4 : 2;
+      tag.textContent = `$${price.toFixed(digits)}`;
+      tag.hidden = false;
+      const touch = event.pointerType === 'touch';
+      const left = touch ? x - tag.offsetWidth / 2 : x + 14;
+      const top = touch ? y - tag.offsetHeight - 30 : y - tag.offsetHeight / 2;
+      tag.style.left = `${Math.max(4, Math.min(width - tag.offsetWidth - 4, left))}px`;
+      tag.style.top = `${Math.max(4, Math.min(height - tag.offsetHeight - 4, top))}px`;
+    };
+    const downEvent = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') {
+        if (touchPointer !== null) { hidePrice(); return; }
+        touchPointer = event.pointerId;
+      }
+      dragging = true; showPrice(event); queueDraw();
+    };
+    const moveEvent = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch' || event.pointerId === touchPointer) showPrice(event);
+      if (dragging) queueDraw();
+    };
+    const upEvent = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') { touchPointer = null; hidePrice(); }
+      dragging = false; queueDraw();
+    };
     const visibilityEvent = () => queueDraw();
     chart.timeScale().subscribeVisibleLogicalRangeChange(queueDraw);
     element.addEventListener('pointerdown', downEvent);
     element.addEventListener('pointermove', moveEvent, { passive: true });
+    element.addEventListener('pointerleave', hidePrice);
     window.addEventListener('pointerup', upEvent);
+    window.addEventListener('pointercancel', upEvent);
     element.addEventListener('wheel', queueDraw, { passive: true });
     document.addEventListener('visibilitychange', visibilityEvent);
     const intersection = new IntersectionObserver(entries => { inView = entries[0]?.isIntersecting ?? false; if (inView) queueDraw(); });
@@ -456,7 +498,9 @@ export function TradingChart({
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(queueDraw);
       element.removeEventListener('pointerdown', downEvent);
       element.removeEventListener('pointermove', moveEvent);
+      element.removeEventListener('pointerleave', hidePrice);
       window.removeEventListener('pointerup', upEvent);
+      window.removeEventListener('pointercancel', upEvent);
       element.removeEventListener('wheel', queueDraw);
       document.removeEventListener('visibilitychange', visibilityEvent);
       update.current = null;
@@ -469,6 +513,7 @@ export function TradingChart({
     <>
       <div className="chart-host" ref={host} aria-label="Interactive candlestick chart" />
       <canvas className="chart-canvas" ref={canvas} aria-hidden="true" />
+      <div className="chart-price-tag" ref={priceTag} hidden aria-hidden="true" />
     </>
   );
 }
