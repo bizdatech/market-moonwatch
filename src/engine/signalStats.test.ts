@@ -15,3 +15,15 @@ describe("signalStats", () => {
     expect(r.buy).toMatchObject({ wins: 0, losses: 1, winRate: 0 });
   });
 });
+
+import { pickBest } from "./signalStats";
+const fake = (wins: number, losses: number) => ({ buy: { total: wins + losses, wins, losses, open: 0, winRate: 0, avgMove: 0 }, sell: { total: 0, wins: 0, losses: 0, open: 0, winRate: 0, avgMove: 0 }, target: 0.03, lookahead: 30 });
+describe("pickBest", () => {
+  it("picks the highest win rate among settings with at least 5 scored signals", () => {
+    const r = pickBest([{ pivLen: 3, bandMult: 1.5 }, { pivLen: 5, bandMult: 1.5 }, { pivLen: 6, bandMult: 2 }], c => c.pivLen === 3 ? fake(6, 4) : c.pivLen === 5 ? fake(7, 1) : fake(3, 0));
+    expect(r).toMatchObject({ pivLen: 5, winRate: 7 / 8 });
+  });
+  it("returns nothing when no setting has 5 scored signals", () => {
+    expect(pickBest([{ pivLen: 3, bandMult: 1.5 }], () => fake(2, 1))).toBeNull();
+  });
+});

@@ -139,6 +139,8 @@
 .signal-stats dl { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 0; padding: 10px 14px; font: 9px var(--font-mono); }
 .signal-stats dt { color: var(--muted-foreground); }
 .signal-stats dd { margin: 0; text-align: right; }
+.tune-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--border); font: 9px var(--font-mono); color: var(--muted-foreground); }
+.tune-row button { color: var(--primary); font: inherit; font-weight: 600; }
 @media (max-width: 768px) { .signal-stats { display: none; } }
 .diag-settings { padding: 11px 12px; font: 9px var(--font-mono); color: var(--muted-foreground); border-bottom: 1px solid var(--border); }
 .diag-counts { display: grid; grid-template-columns: repeat(4, 1fr); padding: 12px; gap: 12px; }
