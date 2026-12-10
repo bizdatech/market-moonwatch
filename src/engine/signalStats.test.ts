@@ -27,3 +27,14 @@ describe("pickBest", () => {
     expect(pickBest([{ pivLen: 3, bandMult: 1.5 }], () => fake(2, 1))).toBeNull();
   });
 });
+
+import { isBullishDivergence } from "./bizTrendEngine";
+describe("isBullishDivergence", () => {
+  const bar = (low: number) => ({ time: 0, open: low, high: low, low, close: low, volume: 0 });
+  it("flags lower price low with higher RSI low", () => {
+    expect(isBullishDivergence([bar(10), bar(9)], [25, 32], 0, 1)).toBe(true);
+  });
+  it("rejects when RSI also makes a lower low", () => {
+    expect(isBullishDivergence([bar(10), bar(9)], [30, 22], 0, 1)).toBe(false);
+  });
+});

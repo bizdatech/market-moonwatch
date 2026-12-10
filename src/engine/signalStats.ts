@@ -2,7 +2,7 @@ import type { Bar } from "@/services/marketData";
 import type { Signal } from "./bizTrendEngine";
 
 export type SideStats = { total: number; wins: number; losses: number; open: number; winRate: number; avgMove: number };
-export type SignalStats = { buy: SideStats; sell: SideStats; target: number; lookahead: number };
+export type SignalStats = { buy: SideStats; buyDiv?: SideStats; sell: SideStats; target: number; lookahead: number };
 
 /**
  * Scores past BOTTOM BUY / TOP SELL signals. Entry is the close of the bar where the pivot is
@@ -11,10 +11,10 @@ export type SignalStats = { buy: SideStats; sell: SideStats; target: number; loo
  */
 export function signalStats(bars: Bar[], signals: Signal[], pivLen: number, target = 0.03, lookahead = 30): SignalStats {
   const idx = new Map(bars.map((b, i) => [b.time, i]));
-  const side = (prefix: string, long: boolean): SideStats => {
+  const side = (prefix: string, long: boolean, onlyDiv = false): SideStats => {
     let wins = 0, losses = 0, open = 0, moveSum = 0, closed = 0;
     for (const s of signals) {
-      if (!s.text.startsWith(prefix)) continue;
+      if (!s.text.startsWith(prefix) || (onlyDiv && !s.text.includes('★'))) continue;
       const p = idx.get(s.time);
       if (p === undefined) continue;
       const e = p + pivLen;
@@ -33,7 +33,7 @@ export function signalStats(bars: Bar[], signals: Signal[], pivLen: number, targ
     const total = wins + losses + open;
     return { total, wins, losses, open, winRate: closed ? wins / closed : 0, avgMove: closed ? moveSum / closed : 0 };
   };
-  return { buy: side("BOTTOM BUY", true), sell: side("TOP SELL", false), target, lookahead };
+  return { buy: side("BOTTOM BUY", true), buyDiv: side("BOTTOM BUY", true, true), sell: side("TOP SELL", false), target, lookahead };
 }
 
 export type TuneCandidate = { pivLen: number; bandMult: number };

@@ -11,6 +11,7 @@ export type Settings = {
   dashboard: boolean;
   trendBox: boolean;
   diagnostic: boolean;
+  divergence: boolean;
   swingLength: number;
   trendSwingLen: number;
   emaFast: number;
@@ -53,6 +54,7 @@ export const defaultSettings: Settings = {
   dashboard: false,
   trendBox: false,
   diagnostic: false,
+  divergence: true,
   swingLength: 10,
   trendSwingLen: 12,
   emaFast: 21,
@@ -325,6 +327,8 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
   // Reversal, institutional volume, breakout/retest and trend-flip labels.
   const P = s.pivLen;
   const volsAll = bars.map((b) => b.volume);
+  const rsiAt = rsiSeries(bars.map((b) => b.close), s.rsiLength);
+  let prevLow = -1;
   for (let i = 2 * P; i < n; i++) {
     const p = i - P;
     if (isPivot(bars.slice(0, i + 1), p, P, true) && bars[p]!.high > upper[p]!.value)
@@ -336,15 +340,18 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
         color: "#00e5ff",
         pos: "above",
       });
-    if (isPivot(bars.slice(0, i + 1), p, P, false) && bars[p]!.low < lower[p]!.value)
+    if (isPivot(bars.slice(0, i + 1), p, P, false) && bars[p]!.low < lower[p]!.value) {
+      const div = s.divergence && isBullishDivergence(bars, rsiAt, prevLow, p);
+      prevLow = p;
       signals.push({
         time: bars[p]!.time,
         price: bars[p]!.low,
-        text: `BOTTOM BUY ${bars[p]!.low.toFixed(2)}`,
+        text: `BOTTOM BUY ${bars[p]!.low.toFixed(2)}${div ? " ★DIV" : ""}`,
         kind: "up",
         color: "#ff5252",
         pos: "below",
       });
+    }
   }
   let brkLevel = 0,
     brkDir = 0,
@@ -644,4 +651,18 @@ export function bizTrendEngine(bars: Bar[], s: Settings): EngineOutput | null {
     oldBuy: prevBull ?? bullSignal,
     oldSell: prevBear ?? bearSignal,
   };
+}
+
+/** Wilder RSI for every bar. */
+export function rsiSeries(close: number[], len: number): number[] {
+  const ch = close.map((c, i) => (i ? c - close[i - 1]! : 0));
+  const g = rma(ch.map((x) => Math.max(x, 0)), len);
+  const l = rma(ch.map((x) => Math.max(-x, 0)), len);
+  return g.map((v, i) => (l[i] === 0 ? 100 : 100 - 100 / (1 + v / l[i]!)));
+}
+
+/** Bullish divergence: price makes a lower low than the previous bottom while RSI makes a higher low. */
+export function isBullishDivergence(bars: Bar[], rsi: number[], prev: number, cur: number): boolean {
+  if (prev < 0 || cur - prev > 60) return false;
+  return bars[cur]!.low < bars[prev]!.low && rsi[cur]! > rsi[prev]!;
 }
