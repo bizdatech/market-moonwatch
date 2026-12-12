@@ -30,6 +30,8 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Trading workspace architecture
+- Risk analysis uses the user's Google key only inside server handlers, with validated chart snapshots and on-demand requests; it must not change chart settings or imply validated future returns.
+- Gemini auto mode tries Flash-Lite then Flash only on quota/unavailability responses; manual selection never cascades, keeping requests bounded. Public analysis has a best-effort per-instance hourly cap; Google project quotas are the deployment-wide ceiling.
 - Keep provider fetching in `src/services/marketData.ts`, invoked by initial load, ticker/timeframe changes, Refresh, MTF Load, and the user-selected live interval; live polling pauses in hidden tabs and closed sessions.
 - Keep placeholder indicator structures in `src/engine/bizTrendEngine.ts` so the exact math specification can replace scaffolding without changing the chart UI.
 - Draw custom overlays through chart time/price coordinates on a canvas, with semantic CSS tokens normalized to RGB for lightweight-charts v4 compatibility.
