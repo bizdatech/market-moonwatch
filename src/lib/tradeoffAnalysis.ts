@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const GEMINI_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash'] as const;
+export const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'] as const;
 const side = z.object({ total: z.number().int().min(0).max(100000), wins: z.number().int().min(0).max(100000), losses: z.number().int().min(0).max(100000), open: z.number().int().min(0).max(100000), winRate: z.number().min(0).max(1), avgMove: z.number().finite() });
 export const analysisInput = z.object({
   symbol: z.string().min(1).max(24).regex(/^[A-Z0-9.^=/_-]+$/), timeframe: z.string().min(1).max(8),

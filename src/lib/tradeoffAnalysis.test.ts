@@ -10,15 +10,15 @@ describe('Gemini risk analysis', () => {
     const request = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('', { status: 429 })).mockResolvedValueOnce(success());
     const result = await analyzeGemini(input, 'test-key', request);
     expect(request).toHaveBeenCalledTimes(2);
-    expect(String(request.mock.calls[0]?.[0])).toContain('gemini-2.5-flash-lite:generateContent');
-    expect(String(request.mock.calls[1]?.[0])).toContain('gemini-2.5-flash:generateContent');
-    expect(result.model).toBe('gemini-2.5-flash');
+    expect(String(request.mock.calls[0]?.[0])).toContain('gemini-3.5-flash-lite:generateContent');
+    expect(String(request.mock.calls[1]?.[0])).toContain('gemini-3.5-flash:generateContent');
+    expect(result.model).toBe('gemini-3.5-flash');
   });
   it('does not cascade when the trader picks one model', async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 429 }));
-    await expect(analyzeGemini({ ...input, model: 'gemini-2.5-flash-lite' }, 'test-key', request)).rejects.toThrow('quota');
+    await expect(analyzeGemini({ ...input, model: 'gemini-3.5-flash-lite' }, 'test-key', request)).rejects.toThrow('quota');
     expect(request).toHaveBeenCalledTimes(1);
-    expect(modelOrder('gemini-2.5-flash')).toEqual(['gemini-2.5-flash']);
+    expect(modelOrder('gemini-3.5-flash')).toEqual(['gemini-3.5-flash']);
   });
   it('does not retry a rejected key with another model', async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(new Response('', { status: 403 }));

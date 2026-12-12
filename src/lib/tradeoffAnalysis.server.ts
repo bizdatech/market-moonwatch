@@ -20,7 +20,7 @@ export async function analyzeGemini(data: AnalysisInput, key: string, request: t
     if (!response.ok) {
       if (data.model === 'auto' && mayFallback(response.status) && model !== modelOrder(data.model).at(-1)) continue;
       if (response.status === 429) throw new Error('Google quota reached for the available models. Try later or check Google AI Studio.');
-      if (response.status === 404) throw new Error('Google no longer accepts the selected Gemini 2.5 model for this key. A newer model needs to be selected before analysis can run.');
+      if (response.status === 404) throw new Error('Google does not accept the selected Gemini 3.5 model for this key. Check model availability in Google AI Studio.');
       if (response.status === 400 || response.status === 401 || response.status === 403) throw new Error('Google rejected this request. Check your Google key, model access and billing settings.');
       throw new Error('This Gemini model is unavailable. Try another model or retry later.');
     }
