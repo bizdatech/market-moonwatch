@@ -1,4 +1,6 @@
 # Gemini risk drawer
+- [x] Replace the right drawer with an in-place left watchlist switch without changing analysis or indicators.
+- [x] Verify the left panel, watchlist return, and unobstructed chart on desktop and phone using controlled market data; no page errors.
 - [x] Add secure, on-demand Gemini analysis and bounded fallback.
 - [x] Add chart drawer and follow-up questions without changing indicators.
 - [x] Test model routing and verify desktop/mobile drawer, real-data request and provider rejection; save changes.

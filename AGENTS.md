@@ -30,6 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Trading workspace architecture
+- Keep AI analysis inside the left watchlist pane with an in-place switch and no modal backdrop, so chart interaction and the price scale remain available.
 - Risk analysis uses the user's Google key only inside server handlers, with validated chart snapshots and on-demand requests; it must not change chart settings or imply validated future returns.
 - Gemini auto mode tries Flash-Lite then Flash only on quota/unavailability responses; manual selection never cascades, keeping requests bounded. Public analysis has a best-effort per-instance hourly cap; Google project quotas are the deployment-wide ceiling.
 - Keep provider fetching in `src/services/marketData.ts`, invoked by initial load, ticker/timeframe changes, Refresh, MTF Load, and the user-selected live interval; live polling pauses in hidden tabs and closed sessions.

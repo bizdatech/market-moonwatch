@@ -219,7 +219,16 @@
 .split .diagnostic { display: none; }
 .code-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100%); z-index: 40; overflow-y: auto; background: var(--background); border-left: 1px solid var(--border); box-shadow: var(--panel-shadow); }
 .code-area { display: block; width: 100%; margin-top: 8px; padding: 10px; resize: vertical; background: var(--chart); color: var(--foreground); border: 1px solid var(--border); border-radius: 4px; font: 11px var(--font-mono); }
-.risk-drawer { width: min(460px, 100%); max-width: 460px; overflow-y: auto; padding: 22px; box-shadow: var(--panel-shadow); }
+.workspace-sidebar { width: 292px; flex: none; min-height: 0; display: flex; flex-direction: column; }
+.workspace-sidebar > div { display: flex; flex: 1; min-height: 0; }
+.workspace-sidebar > div[hidden], .risk-drawer[hidden] { display: none; }
+.risk-drawer { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; padding: 12px; border-top: 1px solid var(--border); border-right: 1px solid var(--border); background: var(--background); }
+.risk-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.risk-panel-header h2 { font-size: 12px; font-weight: 600; min-width: 0; }
+.risk-panel-header button { flex-shrink: 0; width: 28px; height: 28px; }
+.risk-context { font: 10px/1.6 var(--font-mono); color: var(--muted-foreground); margin-top: 6px; }
+.risk-controls > button, .risk-followup > button { width: 100%; }
+.risk-controls [role="combobox"] { min-width: 0; width: 100%; font-size: 11px; }
 .risk-controls { display: grid; gap: 10px; margin-top: 22px; }
 .risk-snapshot { display: grid; gap: 6px; font: 10px/1.6 var(--font-mono); color: var(--muted-foreground); overflow-wrap: anywhere; padding: 12px 0; border-block: 1px solid var(--border); }
 .risk-results { margin-top: 18px; }
@@ -273,4 +282,4 @@
 .conf-badge b { font-weight: 700; } .conf-badge i { font-style: normal; } .conf-badge .ok { color: var(--up); } .conf-badge .no { color: var(--muted-foreground); }
 .conf-badge.up { border-color: var(--up); background: color-mix(in oklab, var(--up) 14%, transparent); } .conf-badge.gold { border-color: var(--gold); } .conf-badge.down { border-color: var(--down); } .conf-badge.muted { color: var(--muted-foreground); }
 .legend-help { font-size: 9px; color: var(--muted-foreground); }
-@media (max-width: 760px) { .signal-watch { width: 100%; max-height: 300px; border-right: 0; } }
+@media (max-width: 760px) { .signal-watch { width: 100%; max-height: 300px; border-right: 0; } .workspace-sidebar { width: 100%; } .risk-drawer { flex: auto; max-height: 460px; border-right: 0; } }
