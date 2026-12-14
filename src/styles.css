@@ -238,6 +238,14 @@
 .risk-section p { font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .risk-followup { display: grid; gap: 10px; margin-top: 22px; }
 .risk-followup p { color: var(--muted-foreground); font-size: 11px; line-height: 1.6; }
+.risk-turn { padding-bottom: 6px; margin-bottom: 14px; border-bottom: 2px solid var(--border); }
+.risk-asked { margin: 8px 0 0; font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.risk-answer p { font-size: 14px; line-height: 1.7; font-weight: 500; }
+.risk-more > summary { cursor: pointer; padding: 10px 0; font: 600 11px var(--font-mono); color: var(--muted-foreground); }
+.risk-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.risk-chips button { border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; font-size: 11px; color: var(--muted-foreground); background: transparent; text-align: left; }
+.risk-chips button:hover:not(:disabled) { color: var(--foreground); border-color: var(--primary); }
+.risk-chips button:disabled { opacity: .5; }
 .risk-error { color: var(--down); padding: 12px 0; font-size: 12px; }
 @media (max-width: 760px) {
   .favorites-bar { flex-basis: 100%; flex-wrap: wrap; order: 3; }
