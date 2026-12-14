@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { TradingChart } from '@/components/TradingChart';
 import { RiskDrawer } from '@/components/trading/RiskDrawer';
 import type { AnalysisInput } from '@/lib/tradeoffAnalysis';
+import { buildAnalysisSnapshot } from '@/lib/analysisSnapshot';
 import { Panels } from '@/components/trading/Panels';
 import { SettingsModal } from '@/components/trading/SettingsModal';
 import { CodeDrawer, loadOverrides } from '@/components/trading/CodeDrawer';
@@ -102,7 +103,7 @@ export function TradingWorkspace({ mode }: { mode: AssetMode }) {
     const first = market.bars[0]; const lastBar = market.bars.at(-1);
     if (!stats || !first || !lastBar || market.source === 'demo') return;
     setCodeOpen(false);
-    setRiskContext({ symbol: ticker, timeframe, stats, current: { pivLen: settings.pivLen, bandMult: settings.bandMult }, tune: typeof tune === 'object' ? tune : null, history: { from: new Date(first.time * 1000).toISOString(), to: new Date(lastBar.time * 1000).toISOString(), bars: market.bars.length, statsDay: new Date().toISOString().slice(0, 10) } });
+    setRiskContext({ symbol: ticker, timeframe, stats, snapshot: buildAnalysisSnapshot(engine, scan), current: { pivLen: settings.pivLen, bandMult: settings.bandMult }, tune: typeof tune === 'object' ? tune : null, history: { from: new Date(first.time * 1000).toISOString(), to: new Date(lastBar.time * 1000).toISOString(), bars: market.bars.length, statsDay: new Date().toISOString().slice(0, 10) } });
     setRiskOpen(true);
   };
   const last = market.bars.at(-1);
