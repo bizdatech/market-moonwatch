@@ -34,6 +34,31 @@ export type LatestSignal = {
   flag: 'signal confirmed' | 'take profit watch' | null;
 };
 
+/** Only supports and resistances within this many ATRs of the current price are used; older, further levels are ignored. */
+export const LEVEL_WINDOW_ATR = 3;
+/** A level untouched for this many bars counts as fully stale and loses one ATR of priority to fresher levels. */
+export const LEVEL_STALE_BARS = 60;
+export type LevelCandidate = Level & { low?: number; high?: number; age?: number };
+
+/**
+ * Nearest real support (below price) or resistance (above price) inside the LEVEL_WINDOW_ATR window, preferring
+ * recently touched levels. Returns null when no level sits in the window, so the brief prints "not available".
+ */
+export function pickLevel<T extends LevelCandidate>(candidates: T[], price: number, atr: number | null, side: 'support' | 'resistance'): T | null {
+  const unit = atr && atr > 0 ? atr : price * 0.02;
+  const reach = unit * LEVEL_WINDOW_ATR;
+  let best: T | null = null; let bestScore = Infinity;
+  for (const c of candidates) {
+    // A zone counts by its near edge: its top for support, its bottom for resistance.
+    const edge = side === 'support' ? c.high ?? c.price : c.low ?? c.price;
+    const distance = side === 'support' ? price - edge : edge - price;
+    if (!Number.isFinite(distance) || distance < -price * 0.0005 || distance > reach) continue;
+    const score = Math.max(distance, 0) / unit + Math.min(1, (c.age ?? 0) / LEVEL_STALE_BARS);
+    if (score < bestScore) { best = c; bestScore = score; }
+  }
+  return best;
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** Signal bar time in US Eastern time, e.g. "11 Dec 14:30 ET", easy to read aloud. */
 export function fmtSignalTime(unixSeconds: number): string {

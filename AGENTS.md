@@ -52,3 +52,4 @@ use the editor.
 - Share the trading UI in TradingWorkspace with route-owned asset mode: / is stocks and /crypto is crypto, with separate device watchlists to prevent cross-market mixing.
 - Associate loaded bars with their symbol/timeframe key; reset both chart axes only when that identity changes, and preserve the time anchor on same-view history refreshes to avoid stale prices and viewport jumps.
 - Keep floating pointer prices in TradingChart using candle coordinateToPrice and direct DOM updates; this preserves magnet crosshairs and avoids workspace rerenders during mouse/touch movement.
+- Select brief levels only via `pickLevel` (`src/lib/stockBrief.ts`, `LEVEL_WINDOW_ATR`) so stale far levels never drive entries or invalidation.

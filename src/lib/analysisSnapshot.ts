@@ -4,22 +4,43 @@ import type { SignalSummary } from '@/engine/analysis';
 import type { ScanResult } from '@/lib/scan';
 import type { Bar } from '@/services/marketData';
 import type { AnalysisSnapshot } from '@/lib/tradeoffAnalysis';
-import { fmtPrice, type Level, type LevelSource, type PivotSignal, type TieredLevel, type TradePlan } from '@/lib/stockBrief';
+import { fmtPrice, LEVEL_WINDOW_ATR, pickLevel, type Level, type LevelCandidate, type PivotSignal, type TieredLevel, type TradePlan } from '@/lib/stockBrief';
 
 const frame = (s: SignalSummary): NonNullable<AnalysisSnapshot['timeframes']>['daily'] => ({ trend: s.trend, lastSignal: s.last?.label.slice(0, 40) ?? null, barsAgo: s.last?.barsAgo ?? null, smartMoneyIn: s.smartMoneyIn, bottomBuyRecent: s.bottomBuyRecent });
 const round = (n: number, d = 4) => Number.isFinite(n) ? Number(n.toFixed(d)) : 0;
 const rp = (n: number) => round(n, Math.abs(n) >= 1 ? 2 : 4);
 
-type Candidate = Level & { low?: number; high?: number };
+type Candidate = LevelCandidate;
+const SWING_LEN = 3;
+const SWING_LOOKBACK = 120;
+/** Invalidation never sits further than this share of price below the current price. */
+const INVALIDATION_MAX_PCT = 0.15;
 
-/** Nearest support below price and resistance above price, from zones, VWAP, bands, trend line, Fibonacci and recent swings. */
-function candidates(engine: EngineOutput, bars: Bar[], vwap: number | null): Candidate[] {
+/** Bars since price last traded through a level, so fresher levels can be preferred over months-old ones. */
+function touchAge(bars: Bar[], low: number, high: number): number {
+  for (let i = bars.length - 1; i >= 0; i--) { const b = bars[i]!; if (b.low <= high && b.high >= low) return bars.length - 1 - i; }
+  return bars.length;
+}
+const isSwing = (bars: Bar[], i: number, hi: boolean) => {
+  const v = hi ? bars[i]!.high : bars[i]!.low;
+  for (let j = i - SWING_LEN; j <= i + SWING_LEN; j++) {
+    if (j === i) continue;
+    const w = hi ? bars[j]!.high : bars[j]!.low;
+    if (hi ? w > v : w < v) return false;
+  }
+  return true;
+};
+
+/** Real chart levels: zones, VWAP, bands, trend line, Fibonacci, recent swing lows/highs and the latest bar's low/high. */
+function candidates(engine: EngineOutput, bars: Bar[], vwap: number | null, atr: number | null): Candidate[] {
   const price = engine.price;
+  const unit = atr ?? price * 0.02;
+  const tol = unit * 0.05;
   const out: Candidate[] = [];
   for (const z of engine.zones.filter(z => !z.retired)) {
     const role = zoneRole(price, z);
     const mid = (z.top + z.bottom) / 2;
-    out.push({ price: mid, source: role === 'support' ? 'support zone' : role === 'resistance' ? 'resistance zone' : 'chart zone', low: z.bottom, high: z.top });
+    out.push({ price: mid, source: role === 'support' ? 'support zone' : role === 'resistance' ? 'resistance zone' : 'chart zone', low: z.bottom, high: z.top, age: touchAge(bars, z.bottom, z.top) });
   }
   if (vwap !== null && Number.isFinite(vwap)) out.push({ price: vwap, source: 'VWAP' });
   if (engine.midLast) out.push({ price: engine.midLast, source: 'trend line' });
@@ -27,10 +48,17 @@ function candidates(engine: EngineOutput, bars: Bar[], vwap: number | null): Can
   if (lower) out.push({ price: lower, source: 'lower band' });
   if (upper) out.push({ price: upper, source: 'upper band' });
   for (const f of engine.fib) out.push({ price: f.price, source: 'Fibonacci' });
-  const recent = bars.slice(-20);
-  if (recent.length) {
-    out.push({ price: Math.min(...recent.map(b => b.low)), source: 'recent low' });
-    out.push({ price: Math.max(...recent.map(b => b.high)), source: 'recent high' });
+  const n = bars.length;
+  for (let i = Math.max(SWING_LEN, n - SWING_LOOKBACK); i < n - SWING_LEN; i++) {
+    const b = bars[i]!;
+    if (isSwing(bars, i, false)) out.push({ price: b.low, source: 'swing low', age: touchAge(bars, b.low - tol, b.low + tol) });
+    if (isSwing(bars, i, true)) out.push({ price: b.high, source: 'swing high', age: touchAge(bars, b.high - tol, b.high + tol) });
+  }
+  // The latest bar's own low/high counts once price has moved clearly away from it.
+  const last = bars.at(-1);
+  if (last) {
+    if (price - last.low >= unit * 0.25) out.push({ price: last.low, source: 'recent low' });
+    if (last.high - price >= unit * 0.25) out.push({ price: last.high, source: 'recent high' });
   }
   return out.filter(c => Number.isFinite(c.price) && c.price > 0);
 }
@@ -69,11 +97,11 @@ export function buildTradePlan(engine: EngineOutput, bars: Bar[], scan: ScanResu
   const atrRaw = bars.length > 15 ? atrArr(bars, 14).at(-1) ?? null : null;
   const atr = atrRaw && Number.isFinite(atrRaw) && atrRaw > 0 ? atrRaw : null;
   const vwapValue = scan && scan.vwap.state !== 'n/a' ? scan.vwap.vwap : null;
-  const all = candidates(engine, bars, vwapValue);
-  // A zone counts by its edges: support if its top is at or below price, resistance if its bottom is at or above price.
-  const below = all.filter(c => (c.high ?? c.price) <= price * 1.0005).sort((a, b) => (b.high ?? b.price) - (a.high ?? a.price));
-  const above = all.filter(c => (c.low ?? c.price) >= price * 0.9995).sort((a, b) => (a.low ?? a.price) - (b.low ?? b.price));
-  const sup = below[0] ?? null; const res = above[0] ?? null;
+  const all = candidates(engine, bars, vwapValue, atr);
+  // Nearest real level inside the LEVEL_WINDOW_ATR window, preferring recently touched ones; none in the window means "not available".
+  // Swing and recent lows only act as support, swing and recent highs only as resistance.
+  const sup = pickLevel(all.filter(c => c.source !== 'swing high' && c.source !== 'recent high'), price, atr, 'support');
+  const res = pickLevel(all.filter(c => c.source !== 'swing low' && c.source !== 'recent low'), price, atr, 'resistance');
   const support: Level | null = sup ? { price: rp(sup.high ?? sup.price), source: sup.source } : null;
   const resistance: Level | null = res ? { price: rp(res.low ?? res.price), source: res.source } : null;
 
@@ -112,12 +140,13 @@ export function buildTradePlan(engine: EngineOutput, bars: Bar[], scan: ScanResu
     if (l2Buy && l2Buy.price > rp(price)) l2Buy = { ...l2Buy, price: rp(price) };
   }
   // Sell targets come from real levels above price: resistance zones, upper band, Fibonacci, trend line, VWAP, swing highs.
-  const sellPool: Candidate[] = all.filter(c => c.source !== 'recent low' && (c.low ?? c.price) > price * 1.001);
+  const sellReach = price + (atr ?? price * 0.02) * LEVEL_WINDOW_ATR;
+  const sellPool: Candidate[] = all.filter(c => c.source !== 'recent low' && c.source !== 'swing low' && (c.low ?? c.price) > price * 1.001);
   for (const f of engine.fib) if (f.price > price * 1.001) sellPool.push({ price: f.price, source: 'Fibonacci' });
   const swing = bars.slice(-60);
   if (swing.length) { const hi = Math.max(...swing.map(b => b.high)); if (hi > price * 1.001) sellPool.push({ price: hi, source: 'swing high' }); }
   const floorForSell = Math.max(price + (atr ?? price * 0.01) * 0.5, price, l2Buy?.price ?? 0);
-  const sellCandidates = sellPool.filter(c => (c.low ?? c.price) > floorForSell * 1.001).sort((a, b) => a.price - b.price)
+  const sellCandidates = sellPool.filter(c => (c.low ?? c.price) > floorForSell * 1.001 && (c.low ?? c.price) <= sellReach).sort((a, b) => a.price - b.price)
     .filter((c, i, arr) => i === 0 || c.price > arr[i - 1]!.price * 1.003);
   const sellPrice = (c: Candidate) => rp(c.source.endsWith('zone') ? c.low ?? c.price : c.price);
   const first = sellCandidates[0] ?? null;
@@ -138,9 +167,13 @@ export function buildTradePlan(engine: EngineOutput, bars: Bar[], scan: ScanResu
     if (pivot?.label === 'Bottom Buy' && pivot.price < l1Buy.low && pivot.price > l1Buy.low - (atr ?? l1Buy.low * 0.05) * 2) { level = pivot.price - buffer; basis = 'below the Bottom Buy low'; }
     const maxRisk = atr ?? l1Buy.low * 0.03;
     if (l1Buy.low - level > maxRisk) { level = l1Buy.low - maxRisk; basis = `below the L1 Buy ${l1Buy.source}, capped at 1 ATR`; }
-    invalidation = { price: rp(level), basis };
+    // Never further than 15 percent below price; if that cannot sit below the buy zone, there is no usable invalidation.
+    const floor = price * (1 - INVALIDATION_MAX_PCT);
+    if (level < floor) { level = floor; basis = `below the L1 Buy ${l1Buy.source}, capped at 15 percent below price`; }
+    if (level < l1Buy.low) invalidation = { price: rp(level), basis };
   } else if (pivot?.label === 'Bottom Buy') {
-    invalidation = { price: rp(pivot.price - (atr ?? pivot.price * 0.01) * 0.25), basis: 'below the Bottom Buy low' };
+    const level = pivot.price - (atr ?? pivot.price * 0.01) * 0.25;
+    if (level >= price * (1 - INVALIDATION_MAX_PCT)) invalidation = { price: rp(level), basis: 'below the Bottom Buy low' };
   }
 
   // Latest Biz x Trend Bottom Buy / Top Sell across Daily, 4H and 15m (computed in-app from candles by scanSymbol).
