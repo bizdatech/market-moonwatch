@@ -125,6 +125,7 @@ export async function fetchMarketData(
     .sort((a, b) => a.time - b.time)
     .filter((bar, i, all) => i === 0 || bar.time !== all[i - 1]?.time);
   if (!bars.length) throw new Error("No valid candles returned by the market provider.");
+  if (!crypto) bars = adjustSplits(bars);
   if (timeframe === "3h") bars = aggregateBars(bars, 10800);
   return { bars, source: crypto ? "binance" : "twelve", loadedAt: Date.now() };
 }
@@ -257,7 +258,7 @@ export async function fetchAlpaca(symbol: string, tf: Timeframe, keys: ApiKeys, 
     if (typeof token !== "string" || !token || pages.has(token) || rows.length >= HISTORY_BARS[tf]) break;
     pages.add(token); q.set("page_token", token);
   } while (!signal?.aborted);
-  const bars = clean(rows).slice(-HISTORY_BARS[tf]);
+  const bars = adjustSplits(clean(rows)).slice(-HISTORY_BARS[tf]);
   if (bars.length < 120 && keys.twelve) {
     try { return await twelve(symbol, tf, keys, signal); }
     catch { if (signal?.aborted) throw new ProviderError('Request cancelled'); }
@@ -324,6 +325,60 @@ export function aggregateET(bars: Bar[], hours: number): Bar[] {
   }
   return [...groups.values()].sort((a, b) => a.time - b.time);
 }
+/**
+ * Split adjustment for stock candles. Yahoo's chart feed (and sometimes other feeds) can leave bars before a
+ * recent split unadjusted, which fakes the % change and skews the trend. Split events are used when the feed
+ * provides them and the bars are still unadjusted; otherwise an overnight gap from one session close to the next
+ * session open that lands within 12% of a clean split ratio (2, 3, 4, 5, 10, 20 ... or 1/2, 1/3 ...) is treated as a split.
+ * Bars before the split are rescaled by that clean ratio, so % change, trend and signals use one consistent series.
+ */
+const SPLIT_FACTORS = [2, 3, 4, 5, 6, 7, 8, 10, 15, 20, 25, 30, 40, 50, 100, 1 / 2, 1 / 3, 1 / 4, 1 / 5, 1 / 6, 1 / 7, 1 / 8, 1 / 10, 1 / 15, 1 / 20, 1 / 25, 1 / 30, 1 / 40, 1 / 50, 1 / 100];
+const SPLIT_TOLERANCE = 0.12;
+export type SplitEvent = { time: number; factor: number };
+function cleanSplitRatio(ratio: number): number | null {
+  if (!Number.isFinite(ratio) || ratio <= 0) return null;
+  let best: number | null = null;
+  let bestErr = SPLIT_TOLERANCE;
+  for (const f of SPLIT_FACTORS) {
+    const err = Math.abs(ratio / f - 1);
+    if (err <= bestErr) { best = f; bestErr = err; }
+  }
+  return best;
+}
+export function adjustSplits(bars: Bar[], events: SplitEvent[] = []): Bar[] {
+  if (bars.length < 2) return bars;
+  const out = bars.map((b) => ({ ...b }));
+  const rescaleBefore = (index: number, factor: number) => {
+    for (let j = 0; j < index; j++) {
+      const b = out[j]!;
+      b.open *= factor; b.high *= factor; b.low *= factor; b.close *= factor;
+      if (factor > 0) b.volume /= factor;
+    }
+  };
+  for (let i = 1; i < out.length; i++) {
+    const prev = out[i - 1]!, cur = out[i]!;
+    if (etClock(prev.time).day === etClock(cur.time).day) continue;
+    if (!(prev.close > 0) || !(cur.open > 0)) continue;
+    const observed = cur.open / prev.close;
+    const event = events.find((e) => e.time > prev.time && e.time <= cur.time + 86_400 && e.factor > 0);
+    let factor: number | null = null;
+    if (event) {
+      // Event factor = new shares per old share (1/4 for a 1-for-4 reverse split). Prices scale by 1/factor.
+      const priceFactor = 1 / event.factor;
+      if (Math.abs(observed / priceFactor - 1) <= 0.35) factor = priceFactor;
+    }
+    if (factor === null && (observed >= 1.6 || observed <= 0.625)) factor = cleanSplitRatio(observed);
+    if (factor !== null && Math.abs(factor - 1) > 1e-9) rescaleBefore(i, factor);
+  }
+  return out;
+}
+function yahooSplitEvents(events: unknown): SplitEvent[] {
+  const splits = (events as { splits?: Record<string, { date?: number; numerator?: number; denominator?: number }> } | undefined)?.splits;
+  if (!splits) return [];
+  return Object.values(splits)
+    .filter((e) => typeof e.date === "number" && !!e.numerator && !!e.denominator)
+    .map((e) => ({ time: e.date!, factor: e.numerator! / e.denominator! }));
+}
 const yahooRaw = new Map<string, { at: number; bars: Promise<Bar[]> }>();
 async function yahooBars(symbol: string, interval: "1d" | "60m" | "15m", range: "60d" | "730d" | "5y", signal?: AbortSignal): Promise<Bar[]> {
   const id = `${symbol}:${interval}`;
@@ -337,7 +392,7 @@ async function yahooBars(symbol: string, interval: "1d" | "60m" | "15m", range: 
     const quote = r?.indicators?.quote?.[0];
     if (!r || !t || !quote) throw new ProviderError(json?.chart?.error?.description ?? `No Yahoo data for ${symbol}`);
     const rows: Bar[] = t.map((time, i) => ({ time, open: quote.open[i], high: quote.high[i], low: quote.low[i], close: quote.close[i], volume: quote.volume[i] ?? 0 }));
-    return clean(rows.filter((b) => b.open != null && b.high != null && b.low != null && b.close != null));
+    return adjustSplits(clean(rows.filter((b) => b.open != null && b.high != null && b.low != null && b.close != null)), yahooSplitEvents(r.events));
   })();
   yahooRaw.set(id, { at: Date.now(), bars: run });
   run.catch(() => yahooRaw.delete(id));

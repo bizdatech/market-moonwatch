@@ -63,8 +63,11 @@ export function formatStockBrief(s: AnalysisSnapshot): string {
   lines.push(`Support ${p?.support ? `${fmtPrice(p.support.price)} (${p.support.source})` : NA}, resistance ${p?.resistance ? `${fmtPrice(p.resistance.price)} (${p.resistance.source})` : NA}.`);
   const v = s.vwap;
   if (v && v.value !== null && v.state !== 'n/a' && price !== null) {
-    const pos = v.state === 'reclaimed' ? 'above VWAP, reclaimed today' : v.state === 'above' ? 'above VWAP' : 'below VWAP';
-    lines.push(`Price is ${pos} at ${fmtPrice(v.value)}.`);
+    // Compare the same rounded numbers the brief prints, so the words can never contradict the figures.
+    const shownPrice = Number(fmtPrice(price).slice(1)); const shownVwap = Number(fmtPrice(v.value).slice(1));
+    if (shownPrice > shownVwap) lines.push(`Price is above VWAP${v.state === 'reclaimed' ? ', reclaimed today' : ''} at ${fmtPrice(v.value)}.`);
+    else if (shownPrice < shownVwap) lines.push(`Price is below VWAP at ${fmtPrice(v.value)}.`);
+    else lines.push(`Price is at VWAP, ${fmtPrice(v.value)}.`);
   } else lines.push(`VWAP ${NA}.`);
   const ls = p?.latestSignal ?? null;
   if (ls) {
@@ -72,7 +75,8 @@ export function formatStockBrief(s: AnalysisSnapshot): string {
   } else lines.push(p ? 'Latest signal: no recent signal.' : `Latest signal: ${NA}.`);
   lines.push(`L1 Buy ${p?.l1Buy ? `${fmtPrice(p.l1Buy.low)} to ${fmtPrice(p.l1Buy.high)}` : NA} / L2 Buy ${p?.l2Buy ? fmtPrice(p.l2Buy.price) : NA} / L1 Sell ${p?.l1Sell ? fmtPrice(p.l1Sell.price) : NA} / L2 Sell ${p?.l2Sell ? fmtPrice(p.l2Sell.price) : NA}.`);
   if (p && (p.l1Buy || p.l1Sell)) lines.push('L1 Buy is the aggressive entry, L2 Buy the confirmation entry after L1 holds, L1 Sell the first profit target, L2 Sell the extended target.');
-  const entry = p?.l1Buy ? `${fmtPrice(p.l1Buy.low)} to ${fmtPrice(p.l2Buy && p.l2Buy.price > p.l1Buy.high ? p.l2Buy.price : p.l1Buy.high)}` : NA;
+  const entryTop = p?.l1Buy ? Math.min(price ?? Infinity, p.l2Buy && p.l2Buy.price > p.l1Buy.high ? p.l2Buy.price : p.l1Buy.high) : null;
+  const entry = p?.l1Buy && entryTop !== null ? `${fmtPrice(p.l1Buy.low)} to ${fmtPrice(Math.max(entryTop, p.l1Buy.low))}` : NA;
   lines.push(`Entry zone ${entry}. Invalidation ${p?.invalidation ? `${fmtPrice(p.invalidation.price)}, ${p.invalidation.basis}` : NA}.`);
   lines.push(p ? `Verdict: ${p.verdict}. ${p.verdictReason}` : `Verdict: ${NA}, because the chart data was not sent.`);
   return lines.join('\n');

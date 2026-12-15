@@ -105,3 +105,25 @@ describe('stock brief reply', () => {
     expect(analysisInput.safeParse({ ...input, snapshot }).success).toBe(true);
   });
 });
+
+describe('brief consistency fixes', () => {
+  const base = {
+    timeframe: '1D', chartTrend: 'DOWNTREND' as const, atr: 4.2,
+    support: { price: 22.34, source: 'support zone' }, resistance: { price: 28.13, source: 'VWAP' },
+    pivot: null, smartMoney: null,
+    l1Buy: { low: 20.78, high: 22.34, source: 'support zone' }, l2Buy: { price: 23.64, source: 'VWAP' },
+    l1Sell: { price: 29, source: 'resistance zone' }, l2Sell: null,
+    invalidation: { price: 20, basis: 'below the L1 Buy support zone' },
+    verdict: 'Wait' as const, verdictReason: 'Test.', latestSignal: null,
+  };
+  const snap = (price: number, vwap: number, state: 'reclaimed' | 'above' | 'below') => ({ price, changePct: 1, trend: 'DOWNTREND' as const, distanceFromTrendLinePct: 0, recentSignals: [], zones: [], timeframes: null, vwap: { state, value: vwap }, checklist: null, plan: base });
+  it('never says above VWAP when the printed price is below the printed VWAP', () => {
+    const text = formatStockBrief(snap(27.9, 28.13, 'reclaimed'));
+    expect(text).toContain('Price is below VWAP at $28.13.');
+    expect(text).not.toContain('above VWAP');
+  });
+  it('says above only when price is above, and at when they print the same', () => {
+    expect(formatStockBrief(snap(28.5, 28.13, 'below'))).toContain('Price is above VWAP at $28.13.');
+    expect(formatStockBrief(snap(28.13, 28.13, 'above'))).toContain('Price is at VWAP, $28.13.');
+  });
+});

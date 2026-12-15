@@ -180,3 +180,38 @@ describe('Search and session rules', () => {
     expect(isUSMarketOpen(new Date('2026-11-22T15:00:00Z'))).toBe(false); // Sunday
   });
 });
+
+import { adjustSplits } from './marketData';
+describe('split adjustment', () => {
+  const day = (d: number, h = 14) => Date.UTC(2026, 11, d, h, 30) / 1000;
+  const bar = (time: number, o: number, c: number) => ({ time, open: o, high: Math.max(o, c) * 1.01, low: Math.min(o, c) * 0.99, close: c, volume: 1000 });
+  it('rescales pre-split bars after a 1-for-4 reverse split so the % change is real', () => {
+    const bars = [bar(day(10), 6.3, 6.1), bar(day(11), 5.9, 6.17), bar(day(14), 6.12, 6.64), bar(day(15), 26.95, 27.9)];
+    const adj = adjustSplits(bars);
+    expect(adj[2]!.close).toBeCloseTo(26.56, 2);
+    const change = (adj[3]!.close - adj[2]!.close) / adj[2]!.close * 100;
+    expect(change).toBeGreaterThan(4);
+    expect(change).toBeLessThan(7);
+    expect(adj[0]!.close).toBeCloseTo(24.4, 2);
+    expect(adj[2]!.volume).toBeCloseTo(250, 5);
+    expect(adj[3]!.close).toBe(27.9);
+  });
+  it('adjusts intraday bars only across a session boundary', () => {
+    const bars = [bar(day(14, 15), 6.6, 6.64), bar(day(14, 18), 6.64, 6.7), bar(day(15, 14), 26.9, 27.5)];
+    const adj = adjustSplits(bars);
+    expect(adj[1]!.close).toBeCloseTo(26.8, 2);
+  });
+  it('leaves ordinary overnight gaps and already adjusted series alone', () => {
+    const bars = [bar(day(10), 10, 10), bar(day(11), 11.5, 11.6), bar(day(14), 26.5, 26.56), bar(day(15), 26.95, 27.9)];
+    expect(adjustSplits(bars).map(b => b.close)).toEqual(bars.map(b => b.close));
+  });
+  it('handles a forward 2-for-1 split', () => {
+    const bars = [bar(day(10), 100, 101), bar(day(11), 50.5, 51)];
+    expect(adjustSplits(bars)[0]!.close).toBeCloseTo(50.5, 2);
+  });
+  it('uses split events when provided, even if the gap is partly masked', () => {
+    const bars = [bar(day(14), 6.5, 6.64), bar(day(15), 25.2, 26)];
+    const adj = adjustSplits(bars, [{ time: day(15, 9), factor: 0.25 }]);
+    expect(adj[0]!.close).toBeCloseTo(26.56, 2);
+  });
+});

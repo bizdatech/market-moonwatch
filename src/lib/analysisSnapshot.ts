@@ -85,24 +85,38 @@ export function buildTradePlan(engine: EngineOutput, bars: Bar[], scan: ScanResu
   if (sup) {
     const low = sup.low ?? sup.price - (atr ?? sup.price * 0.005) * 0.15;
     const high = sup.high ?? sup.price + (atr ?? sup.price * 0.005) * 0.15;
-    l1Buy = { low: rp(low), high: rp(high), source: sup.source };
+    // A buy zone should not extend above the current price.
+    l1Buy = { low: rp(Math.min(low, price)), high: rp(Math.min(high, price)), source: sup.source };
   }
-  // L2 Buy: confirmation entry, the nearest level above the L1 zone (VWAP, trend line, zone...), if it is close (within 1.5 ATR).
-  // Otherwise half an ATR above the L1 zone, so L2 stays a realistic confirmation price.
+  // L2 Buy: confirmation entry above the L1 zone, and NEVER above the current price.
+  // Prefer the nearest level above L1 that is at or below price; otherwise half an ATR above L1 if that is still <= price.
+  // If price is sitting inside the L1 zone (no room above L1 and at or below price), L2 is not available.
   let l2Buy: TradePlan['l2Buy'] = null;
   if (l1Buy) {
     const top = l1Buy.high;
-    const reach = (atr ?? top * 0.02) * 1.5;
-    const next = all.filter(c => c.source !== 'recent low' && c.source !== 'recent high' && (c.low ?? c.price) > top * 1.001 && (c.low ?? c.price) <= top + reach).sort((a, b) => (a.low ?? a.price) - (b.low ?? b.price))[0];
-    if (next) l2Buy = { price: rp(next.low ?? next.price), source: next.source };
-    else if (atr) l2Buy = { price: rp(top + atr * 0.5), source: 'measured move', estimated: true };
+    const unit = atr ?? top * 0.02;
+    const candidatesL2 = all
+      .filter(c => c.source !== 'recent low' && c.source !== 'recent high')
+      .map(c => c.low ?? c.price)
+      .filter(v => v > top * 1.001 && v <= price * 1.0005)
+      .sort((x, y) => x - y);
+    if (candidatesL2.length) {
+      const v = candidatesL2[0]!;
+      const src = all.find(c => (c.low ?? c.price) === v)?.source ?? 'chart zone';
+      l2Buy = { price: rp(Math.min(v, price)), source: src };
+    } else if (top + unit * 0.5 <= price * 1.0005 && top < price) {
+      l2Buy = { price: rp(Math.min(top + unit * 0.5, price)), source: 'measured move', estimated: true };
+    } else if (price > top * 1.001) {
+      l2Buy = { price: rp(price), source: 'measured move', estimated: true };
+    }
+    if (l2Buy && l2Buy.price > rp(price)) l2Buy = { ...l2Buy, price: rp(price) };
   }
   // Sell targets come from real levels above price: resistance zones, upper band, Fibonacci, trend line, VWAP, swing highs.
   const sellPool: Candidate[] = all.filter(c => c.source !== 'recent low' && (c.low ?? c.price) > price * 1.001);
   for (const f of engine.fib) if (f.price > price * 1.001) sellPool.push({ price: f.price, source: 'Fibonacci' });
   const swing = bars.slice(-60);
   if (swing.length) { const hi = Math.max(...swing.map(b => b.high)); if (hi > price * 1.001) sellPool.push({ price: hi, source: 'swing high' }); }
-  const floorForSell = Math.max(price, l2Buy?.price ?? 0);
+  const floorForSell = Math.max(price + (atr ?? price * 0.01) * 0.5, price, l2Buy?.price ?? 0);
   const sellCandidates = sellPool.filter(c => (c.low ?? c.price) > floorForSell * 1.001).sort((a, b) => a.price - b.price)
     .filter((c, i, arr) => i === 0 || c.price > arr[i - 1]!.price * 1.003);
   const sellPrice = (c: Candidate) => rp(c.source.endsWith('zone') ? c.low ?? c.price : c.price);
@@ -122,6 +136,8 @@ export function buildTradePlan(engine: EngineOutput, bars: Bar[], scan: ScanResu
     const buffer = (atr ?? l1Buy.low * 0.01) * 0.25;
     let level = l1Buy.low - buffer; let basis = `below the L1 Buy ${l1Buy.source}`;
     if (pivot?.label === 'Bottom Buy' && pivot.price < l1Buy.low && pivot.price > l1Buy.low - (atr ?? l1Buy.low * 0.05) * 2) { level = pivot.price - buffer; basis = 'below the Bottom Buy low'; }
+    const maxRisk = atr ?? l1Buy.low * 0.03;
+    if (l1Buy.low - level > maxRisk) { level = l1Buy.low - maxRisk; basis = `below the L1 Buy ${l1Buy.source}, capped at 1 ATR`; }
     invalidation = { price: rp(level), basis };
   } else if (pivot?.label === 'Bottom Buy') {
     invalidation = { price: rp(pivot.price - (atr ?? pivot.price * 0.01) * 0.25), basis: 'below the Bottom Buy low' };
