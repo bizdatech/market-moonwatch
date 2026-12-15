@@ -1,4 +1,5 @@
 import { analysisOutput, analysisPrompt, mayFallback, modelOrder, SYSTEM_PROMPT, type AnalysisInput } from './tradeoffAnalysis';
+import { formatStockBrief } from './stockBrief';
 
 // Best-effort shared instance guard; Google's project quotas remain the hard usage ceiling.
 let windowStart = 0;
@@ -35,7 +36,7 @@ export async function analyzeGemini(data: AnalysisInput, key: string, request: t
     const candidate = payload.candidates?.[0];
     const text = candidate?.content?.parts?.map(p => p.text ?? '').join('') ?? '';
     if (!text && payload.promptFeedback?.blockReason) throw new Error('Gemini declined to answer this question. Try rephrasing it.');
-    try { return { model, analysis: analysisOutput.parse(parseJson(text)), generatedAt: new Date().toISOString() }; }
+    try { const analysis = analysisOutput.parse(parseJson(text)); if (data.snapshot) analysis.answer = formatStockBrief(data.snapshot); return { model, analysis, generatedAt: new Date().toISOString() }; }
     catch { throw new Error(candidate?.finishReason === 'MAX_TOKENS' ? 'Gemini ran out of room before finishing. Try a shorter question or retry.' : 'Gemini returned an incomplete analysis. Please retry.'); }
   }
   throw new Error('No Gemini model is available.');

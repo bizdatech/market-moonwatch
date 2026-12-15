@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { analysisInput, analysisPrompt, modelOrder, SYSTEM_PROMPT, type AnalysisInput } from './tradeoffAnalysis';
 import { analyzeGemini } from './tradeoffAnalysis.server';
+import { formatStockBrief } from './stockBrief';
 const side = { total: 14, wins: 11, losses: 3, open: 0, winRate: 11 / 14, avgMove: .02 };
 const input: AnalysisInput = { symbol: 'NVDA', timeframe: '1H', model: 'auto', question: '', stats: { buy: side, sell: side, target: .03, lookahead: 30 }, current: { pivLen: 4, bandMult: 1.5 }, tune: { pivLen: 3, bandMult: 2, winRate: .8, closed: 10 }, history: { from: '2026-11-01', to: '2026-12-12', bars: 300, statsDay: '2026-12-12' } };
 const analysis = { answer: 'Mixed: Daily up, 4H still down.', summary: 'Historical results only.', reliability: 'Small sample.', tradeoffs: 'Faster pivots can add noise.', regime: 'Unknown from summary alone.', overfitting: 'Validate out of sample.', followUp: '' };
@@ -63,5 +64,44 @@ describe('Gemini risk analysis', () => {
   it('explains a truncated reply instead of a generic failure', async () => {
     const cut = Response.json({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"answer": "Not ye' }] } }] });
     await expect(analyzeGemini(input, 'test-key', vi.fn<typeof fetch>().mockResolvedValue(cut))).rejects.toThrow('ran out of room');
+  });
+});
+
+describe('stock brief reply', () => {
+  const plan = {
+    timeframe: '4h', chartTrend: 'UPTREND' as const, atr: 0.3,
+    support: { price: 11.8, source: 'support zone' }, resistance: { price: 13.1, source: 'resistance zone' },
+    pivot: null, smartMoney: null,
+    l1Buy: { low: 11.7, high: 11.9, source: 'support zone' }, l2Buy: { price: 12.2, source: 'VWAP' },
+    l1Sell: { price: 13.1, source: 'resistance zone' }, l2Sell: { price: 13.8, source: 'swing high' },
+    invalidation: { price: 11.5, basis: 'below the L1 Buy support zone' },
+    verdict: 'Wait' as const, verdictReason: 'Daily and 4H disagree.',
+    latestSignal: { label: 'Bottom Buy' as const, price: 11.85, timeframe: '4H', time: 1795617000, barsAgo: 3, confirmed: true, flag: 'signal confirmed' as const },
+  };
+  const snapshot = { price: 12.5, changePct: 1.2, trend: 'UPTREND' as const, distanceFromTrendLinePct: 2.1, recentSignals: [], zones: [], timeframes: { daily: { trend: 'UPTREND' as const, lastSignal: null, barsAgo: null, smartMoneyIn: false, bottomBuyRecent: false }, h4: { trend: 'DOWNTREND' as const, lastSignal: null, barsAgo: null, smartMoneyIn: false, bottomBuyRecent: false }, h1: { trend: null, lastSignal: null, barsAgo: null, smartMoneyIn: false, bottomBuyRecent: false } }, vwap: { state: 'above' as const, value: 12.3 }, checklist: null, plan };
+  it('writes the fixed spoken-friendly lines in order from computed data', () => {
+    const lines = formatStockBrief(snapshot).split('\n');
+    expect(lines).toHaveLength(9);
+    expect(lines[0]).toContain('Price $12.50');
+    expect(lines[1]).toBe('Daily trend up, 4H trend down.');
+    expect(lines[2]).toBe('Support $11.80 (support zone), resistance $13.10 (resistance zone).');
+    expect(lines[3]).toBe('Price is above VWAP at $12.30.');
+    expect(lines[4]).toMatch(/^Latest signal: Bottom Buy, bottom, at \$11\.85 on 4H, .* ET, 3 bars ago, confirmed\. Flag: signal confirmed\.$/);
+    expect(lines[5]).toBe('L1 Buy $11.70 to $11.90 / L2 Buy $12.20 / L1 Sell $13.10 / L2 Sell $13.80.');
+    expect(lines[7]).toBe('Entry zone $11.70 to $12.20. Invalidation $11.50, below the L1 Buy support zone.');
+    expect(lines[8]).toBe('Verdict: Wait. Daily and 4H disagree.');
+    expect(formatStockBrief(snapshot)).not.toMatch(/[*#|]/);
+  });
+  it('says not available or no recent signal instead of inventing numbers', () => {
+    const text = formatStockBrief({ ...snapshot, vwap: null, timeframes: null, plan: { ...plan, support: null, l1Sell: null, l2Sell: null, latestSignal: null } });
+    expect(text).toContain('VWAP not available.');
+    expect(text).toContain('Support not available');
+    expect(text).toContain('L1 Sell not available / L2 Sell not available');
+    expect(text).toContain('Latest signal: no recent signal.');
+  });
+  it('replaces the model answer with the computed brief when a snapshot is sent', async () => {
+    const result = await analyzeGemini({ ...input, snapshot }, 'test-key', vi.fn<typeof fetch>().mockResolvedValue(success()));
+    expect(result.analysis.answer).toBe(formatStockBrief(snapshot));
+    expect(analysisInput.safeParse({ ...input, snapshot }).success).toBe(true);
   });
 });

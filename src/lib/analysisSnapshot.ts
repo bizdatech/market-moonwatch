@@ -1,14 +1,192 @@
 import type { EngineOutput } from '@/engine/bizTrendEngine';
-import { zoneRole } from '@/engine/bizTrendEngine';
+import { atrArr, zoneRole } from '@/engine/bizTrendEngine';
 import type { SignalSummary } from '@/engine/analysis';
 import type { ScanResult } from '@/lib/scan';
+import type { Bar } from '@/services/marketData';
 import type { AnalysisSnapshot } from '@/lib/tradeoffAnalysis';
+import { fmtPrice, type Level, type LevelSource, type PivotSignal, type TieredLevel, type TradePlan } from '@/lib/stockBrief';
 
 const frame = (s: SignalSummary): NonNullable<AnalysisSnapshot['timeframes']>['daily'] => ({ trend: s.trend, lastSignal: s.last?.label.slice(0, 40) ?? null, barsAgo: s.last?.barsAgo ?? null, smartMoneyIn: s.smartMoneyIn, bottomBuyRecent: s.bottomBuyRecent });
 const round = (n: number, d = 4) => Number.isFinite(n) ? Number(n.toFixed(d)) : 0;
+const rp = (n: number) => round(n, Math.abs(n) >= 1 ? 2 : 4);
 
-/** Compact "what the chart says right now" for the AI: latest signals, trend, nearest zones and the Daily/4H/1H checklist. */
-export function buildAnalysisSnapshot(engine: EngineOutput | null, scan: ScanResult | null): AnalysisSnapshot | null {
+type Candidate = Level & { low?: number; high?: number };
+
+/** Nearest support below price and resistance above price, from zones, VWAP, bands, trend line, Fibonacci and recent swings. */
+function candidates(engine: EngineOutput, bars: Bar[], vwap: number | null): Candidate[] {
+  const price = engine.price;
+  const out: Candidate[] = [];
+  for (const z of engine.zones.filter(z => !z.retired)) {
+    const role = zoneRole(price, z);
+    const mid = (z.top + z.bottom) / 2;
+    out.push({ price: mid, source: role === 'support' ? 'support zone' : role === 'resistance' ? 'resistance zone' : 'chart zone', low: z.bottom, high: z.top });
+  }
+  if (vwap !== null && Number.isFinite(vwap)) out.push({ price: vwap, source: 'VWAP' });
+  if (engine.midLast) out.push({ price: engine.midLast, source: 'trend line' });
+  const lower = engine.lower.at(-1)?.value; const upper = engine.upper.at(-1)?.value;
+  if (lower) out.push({ price: lower, source: 'lower band' });
+  if (upper) out.push({ price: upper, source: 'upper band' });
+  for (const f of engine.fib) out.push({ price: f.price, source: 'Fibonacci' });
+  const recent = bars.slice(-20);
+  if (recent.length) {
+    out.push({ price: Math.min(...recent.map(b => b.low)), source: 'recent low' });
+    out.push({ price: Math.max(...recent.map(b => b.high)), source: 'recent high' });
+  }
+  return out.filter(c => Number.isFinite(c.price) && c.price > 0);
+}
+
+function latestPivot(engine: EngineOutput, bars: Bar[], pivLen: number): PivotSignal | null {
+  const index = new Map(bars.map((b, i) => [b.time, i]));
+  const n = bars.length;
+  let best: PivotSignal | null = null; let bestIdx = -1;
+  for (const s of engine.signals) {
+    const isBuy = s.text.startsWith('BOTTOM BUY'); const isSell = s.text.startsWith('TOP SELL');
+    if (!isBuy && !isSell) continue;
+    const i = index.get(s.time);
+    if (i === undefined || i < bestIdx) continue;
+    bestIdx = i;
+    const barsAgo = n - 1 - i;
+    best = { label: isBuy ? 'Bottom Buy' : 'Top Sell', price: rp(s.price), barsAgo, confirmed: barsAgo >= pivLen, divergence: s.text.includes('DIV') };
+  }
+  return best;
+}
+
+function latestSmartMoney(engine: EngineOutput, bars: Bar[]): TradePlan['smartMoney'] {
+  const index = new Map(bars.map((b, i) => [b.time, i]));
+  let best: TradePlan['smartMoney'] = null; let bestIdx = -1;
+  for (const s of engine.signals) {
+    if (!s.text.startsWith('SMART MONEY')) continue;
+    const i = index.get(s.time);
+    if (i === undefined || i < bestIdx) continue;
+    bestIdx = i;
+    best = { label: s.text.startsWith('SMART MONEY IN') ? 'Smart Money In' : 'Smart Money Out', barsAgo: bars.length - 1 - i };
+  }
+  return best && best.barsAgo <= 10 ? best : null;
+}
+
+export function buildTradePlan(engine: EngineOutput, bars: Bar[], scan: ScanResult | null, timeframe: string, pivLen: number): TradePlan {
+  const price = engine.price;
+  const atrRaw = bars.length > 15 ? atrArr(bars, 14).at(-1) ?? null : null;
+  const atr = atrRaw && Number.isFinite(atrRaw) && atrRaw > 0 ? atrRaw : null;
+  const vwapValue = scan && scan.vwap.state !== 'n/a' ? scan.vwap.vwap : null;
+  const all = candidates(engine, bars, vwapValue);
+  // A zone counts by its edges: support if its top is at or below price, resistance if its bottom is at or above price.
+  const below = all.filter(c => (c.high ?? c.price) <= price * 1.0005).sort((a, b) => (b.high ?? b.price) - (a.high ?? a.price));
+  const above = all.filter(c => (c.low ?? c.price) >= price * 0.9995).sort((a, b) => (a.low ?? a.price) - (b.low ?? b.price));
+  const sup = below[0] ?? null; const res = above[0] ?? null;
+  const support: Level | null = sup ? { price: rp(sup.high ?? sup.price), source: sup.source } : null;
+  const resistance: Level | null = res ? { price: rp(res.low ?? res.price), source: res.source } : null;
+
+  const pivot = latestPivot(engine, bars, pivLen);
+  const smartMoney = latestSmartMoney(engine, bars);
+
+  // L1 Buy: aggressive entry zone at the nearest support (zone edges when it is a zone).
+  let l1Buy: TieredLevel | null = null;
+  if (sup) {
+    const low = sup.low ?? sup.price - (atr ?? sup.price * 0.005) * 0.15;
+    const high = sup.high ?? sup.price + (atr ?? sup.price * 0.005) * 0.15;
+    l1Buy = { low: rp(low), high: rp(high), source: sup.source };
+  }
+  // L2 Buy: confirmation entry, the nearest level above the L1 zone (VWAP, trend line, zone...), if it is close (within 1.5 ATR).
+  // Otherwise half an ATR above the L1 zone, so L2 stays a realistic confirmation price.
+  let l2Buy: TradePlan['l2Buy'] = null;
+  if (l1Buy) {
+    const top = l1Buy.high;
+    const reach = (atr ?? top * 0.02) * 1.5;
+    const next = all.filter(c => c.source !== 'recent low' && c.source !== 'recent high' && (c.low ?? c.price) > top * 1.001 && (c.low ?? c.price) <= top + reach).sort((a, b) => (a.low ?? a.price) - (b.low ?? b.price))[0];
+    if (next) l2Buy = { price: rp(next.low ?? next.price), source: next.source };
+    else if (atr) l2Buy = { price: rp(top + atr * 0.5), source: 'measured move', estimated: true };
+  }
+  // Sell targets come from real levels above price: resistance zones, upper band, Fibonacci, trend line, VWAP, swing highs.
+  const sellPool: Candidate[] = all.filter(c => c.source !== 'recent low' && (c.low ?? c.price) > price * 1.001);
+  for (const f of engine.fib) if (f.price > price * 1.001) sellPool.push({ price: f.price, source: 'Fibonacci' });
+  const swing = bars.slice(-60);
+  if (swing.length) { const hi = Math.max(...swing.map(b => b.high)); if (hi > price * 1.001) sellPool.push({ price: hi, source: 'swing high' }); }
+  const floorForSell = Math.max(price, l2Buy?.price ?? 0);
+  const sellCandidates = sellPool.filter(c => (c.low ?? c.price) > floorForSell * 1.001).sort((a, b) => a.price - b.price)
+    .filter((c, i, arr) => i === 0 || c.price > arr[i - 1]!.price * 1.003);
+  const sellPrice = (c: Candidate) => rp(c.source.endsWith('zone') ? c.low ?? c.price : c.price);
+  const first = sellCandidates[0] ?? null;
+  const l1Sell: Level | null = first ? { price: sellPrice(first), source: first.source } : null;
+  // L2 Sell: extended target, the next level above L1 Sell, else a measured move of the L1 Buy to L1 Sell range.
+  let l2Sell: Level | null = null;
+  if (l1Sell) {
+    const nextUp = sellCandidates.find(c => sellPrice(c) > l1Sell.price * 1.003);
+    if (nextUp) l2Sell = { price: sellPrice(nextUp), source: nextUp.source };
+    else if (l1Buy) l2Sell = { price: rp(l1Sell.price + (l1Sell.price - l1Buy.high)), source: 'measured move' };
+  }
+
+  // Invalidation: below the L1 Buy zone, and below a recent Bottom Buy low when that is lower.
+  let invalidation: TradePlan['invalidation'] = null;
+  if (l1Buy) {
+    const buffer = (atr ?? l1Buy.low * 0.01) * 0.25;
+    let level = l1Buy.low - buffer; let basis = `below the L1 Buy ${l1Buy.source}`;
+    if (pivot?.label === 'Bottom Buy' && pivot.price < l1Buy.low && pivot.price > l1Buy.low - (atr ?? l1Buy.low * 0.05) * 2) { level = pivot.price - buffer; basis = 'below the Bottom Buy low'; }
+    invalidation = { price: rp(level), basis };
+  } else if (pivot?.label === 'Bottom Buy') {
+    invalidation = { price: rp(pivot.price - (atr ?? pivot.price * 0.01) * 0.25), basis: 'below the Bottom Buy low' };
+  }
+
+  // Latest Biz x Trend Bottom Buy / Top Sell across Daily, 4H and 15m (computed in-app from candles by scanSymbol).
+  const hits = scan?.pivots ?? [];
+  const tfLatest = hits.length ? [...hits].sort((a, b) => b.time - a.time)[0]! : null;
+  let latestSignal: TradePlan['latestSignal'] = null;
+  if (tfLatest) {
+    latestSignal = { label: tfLatest.label, price: rp(tfLatest.price), timeframe: tfLatest.timeframe, time: tfLatest.time, barsAgo: tfLatest.barsAgo, confirmed: tfLatest.confirmed, flag: null };
+  } else if (!scan) {
+    const idx = new Map(bars.map((b, i) => [b.time, i]));
+    let bi = -1;
+    for (const sig of engine.signals) {
+      if (!/^(BOTTOM BUY|TOP SELL)/.test(sig.text)) continue;
+      const i = idx.get(sig.time);
+      if (i === undefined || i < bi) continue;
+      bi = i;
+      const barsAgo = bars.length - 1 - i;
+      latestSignal = { label: sig.text.startsWith('BOTTOM BUY') ? 'Bottom Buy' : 'Top Sell', price: rp(sig.price), timeframe, time: sig.time, barsAgo, confirmed: barsAgo >= pivLen, flag: null };
+    }
+  }
+  // Cross-check the signal against the tiered levels. "Near" = within half an ATR, or 1 percent of price when ATR is missing.
+  if (latestSignal) {
+    const tol = atr ? atr * 0.5 : price * 0.01;
+    const sp = latestSignal.price;
+    if (latestSignal.label === 'Bottom Buy') {
+      const inL1 = l1Buy !== null && sp >= l1Buy.low - tol && sp <= l1Buy.high + tol;
+      const nearL2 = l2Buy !== null && Math.abs(sp - l2Buy.price) <= tol;
+      if (inL1 || nearL2) latestSignal.flag = 'signal confirmed';
+    } else if (l1Sell && Math.abs(sp - l1Sell.price) <= tol) latestSignal.flag = 'take profit watch';
+  }
+
+  // Verdict.
+  const daily = scan?.daily.trend ?? null; const h4 = scan?.h4.trend ?? null;
+  const vwapState = scan?.vwap.state ?? 'n/a';
+  let verdict: TradePlan['verdict'] = 'Wait'; let verdictReason = '';
+  const freshTopSell = pivot?.label === 'Top Sell' && pivot.barsAgo <= 10;
+  const freshBottomBuy = pivot?.label === 'Bottom Buy' && pivot.barsAgo <= 10;
+  if (invalidation && price < invalidation.price) { verdict = 'Avoid'; verdictReason = `Price is below the invalidation level ${fmtPrice(invalidation.price)}.`; }
+  else if (daily === 'DOWNTREND' && h4 === 'DOWNTREND') { verdict = 'Avoid'; verdictReason = 'Daily and 4H are both in a downtrend.'; }
+  else if (freshTopSell && engine.trend === 'DOWNTREND') { verdict = 'Avoid'; verdictReason = `A Top Sell printed ${barsAgoText(pivot!.barsAgo)} and the chart trend is down.`; }
+  else if (l1Buy && price > l1Buy.high + (atr ?? price * 0.02) * 1.5 && !(l2Buy && price <= l2Buy.price * 1.005)) { verdict = 'Wait'; verdictReason = `Price is stretched above the L1 Buy zone, so wait for a pullback toward ${fmtPrice(l2Buy ? l2Buy.price : l1Buy.high)}.`; }
+  else if ((daily === 'UPTREND' || h4 === 'UPTREND') && engine.trend === 'UPTREND' && vwapState !== 'below' && (freshBottomBuy || smartMoney?.label === 'Smart Money In' || (l1Buy !== null && price <= l1Buy.high + (atr ?? price * 0.01)))) {
+    verdict = 'Enter'; verdictReason = `Trend is up${vwapState === 'n/a' ? '' : ' and price holds VWAP'}, with price near the L1 Buy zone${freshBottomBuy ? ' after a Bottom Buy' : ''}.`;
+  } else {
+    const reasons: string[] = [];
+    if (daily && h4 && daily !== h4) reasons.push('Daily and 4H disagree');
+    if (vwapState === 'below') reasons.push('price is below VWAP');
+    if (engine.trend === 'DOWNTREND') reasons.push(`the ${timeframe} trend is down`);
+    if (!freshBottomBuy && smartMoney?.label !== 'Smart Money In') reasons.push('no fresh Bottom Buy or Smart Money In');
+    if (!scan) reasons.push('Daily, 4H and VWAP data were not loaded');
+    verdict = 'Wait'; verdictReason = `${reasons.length ? reasons.join(', ').replace(/^./, c => c.toUpperCase()) : 'The setup is not confirmed yet'}. Wait for L1 to hold or a close above ${l2Buy ? fmtPrice(l2Buy.price) : 'the L2 Buy level'}.`;
+  }
+
+  return {
+    timeframe, chartTrend: engine.trend, atr: atr === null ? null : round(atr), support, resistance, pivot, smartMoney,
+    l1Buy, l2Buy, l1Sell, l2Sell, invalidation, verdict, verdictReason: verdictReason.slice(0, 300), latestSignal,
+  };
+}
+const barsAgoText = (n: number) => (n === 0 ? 'on the latest bar' : `${n} bar${n === 1 ? '' : 's'} ago`);
+
+/** Compact "what the chart says right now" for the AI: latest signals, trend, nearest zones, the Daily/4H/1H checklist and the computed trade plan. */
+export function buildAnalysisSnapshot(engine: EngineOutput | null, scan: ScanResult | null, bars: Bar[] = [], timeframe = '', pivLen = 5): AnalysisSnapshot | null {
   if (!engine) return null;
   const price = engine.price;
   const recentSignals = engine.signals
@@ -25,5 +203,6 @@ export function buildAnalysisSnapshot(engine: EngineOutput | null, scan: ScanRes
     timeframes: scan ? { daily: frame(scan.daily), h4: frame(scan.h4), h1: frame(scan.h1) } : null,
     vwap: scan ? { state: scan.vwap.state, value: scan.vwap.vwap === null ? null : round(scan.vwap.vwap) } : null,
     checklist: scan ? { score: scan.conf.score, dailyH4: scan.conf.dailyH4, h1SmartMoneyOrBottomBuy: scan.conf.h1 } : null,
+    plan: bars.length ? buildTradePlan(engine, bars, scan, timeframe, pivLen) : null,
   };
 }

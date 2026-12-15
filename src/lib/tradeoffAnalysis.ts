@@ -3,6 +3,20 @@ import { z } from 'zod';
 export const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'] as const;
 const side = z.object({ total: z.number().int().min(0).max(100000), wins: z.number().int().min(0).max(100000), losses: z.number().int().min(0).max(100000), open: z.number().int().min(0).max(100000), winRate: z.number().min(0).max(1), avgMove: z.number().finite() });
 const frame = z.object({ trend: z.enum(['UPTREND', 'DOWNTREND']).nullable(), lastSignal: z.string().max(40).nullable(), barsAgo: z.number().int().min(0).max(100000).nullable(), smartMoneyIn: z.boolean(), bottomBuyRecent: z.boolean() });
+/** Trade plan computed in the browser from the chart's own indicator data (see analysisSnapshot.ts). Optional for older callers. */
+const lvl = z.object({ price: z.number().finite(), source: z.string().max(30) });
+export const tradePlan = z.object({
+  timeframe: z.string().max(8), chartTrend: z.enum(['UPTREND', 'DOWNTREND']).nullable(), atr: z.number().finite().nullable(),
+  support: lvl.nullable(), resistance: lvl.nullable(),
+  pivot: z.object({ label: z.enum(['Bottom Buy', 'Top Sell']), price: z.number().finite(), barsAgo: z.number().int().min(0), confirmed: z.boolean(), divergence: z.boolean() }).nullable(),
+  smartMoney: z.object({ label: z.enum(['Smart Money In', 'Smart Money Out']), barsAgo: z.number().int().min(0) }).nullable(),
+  l1Buy: z.object({ low: z.number().finite(), high: z.number().finite(), source: z.string().max(30) }).nullable(),
+  l2Buy: lvl.extend({ estimated: z.boolean().optional() }).nullable(),
+  l1Sell: lvl.nullable(), l2Sell: lvl.nullable(),
+  invalidation: z.object({ price: z.number().finite(), basis: z.string().max(80) }).nullable(),
+  verdict: z.enum(['Enter', 'Wait', 'Avoid']), verdictReason: z.string().max(300),
+  latestSignal: z.object({ label: z.enum(['Bottom Buy', 'Top Sell']), price: z.number().finite(), timeframe: z.string().max(8), time: z.number().finite(), barsAgo: z.number().int().min(0), confirmed: z.boolean(), flag: z.enum(['signal confirmed', 'take profit watch']).nullable() }).nullable(),
+});
 /** What the chart shows right now. Optional so older callers and tests still validate. */
 export const analysisSnapshot = z.object({
   price: z.number().finite().nullable(), changePct: z.number().finite().nullable(),
@@ -12,8 +26,12 @@ export const analysisSnapshot = z.object({
   timeframes: z.object({ daily: frame, h4: frame, h1: frame }).nullable(),
   vwap: z.object({ state: z.enum(['reclaimed', 'above', 'below', 'n/a']), value: z.number().finite().nullable() }).nullable(),
   checklist: z.object({ score: z.number().int().min(0).max(3), dailyH4: z.enum(['up', 'down', 'split', 'n/a']), h1SmartMoneyOrBottomBuy: z.boolean().nullable() }).nullable(),
+  plan: tradePlan.nullable().optional(),
 });
 export type AnalysisSnapshot = z.infer<typeof analysisSnapshot>;
+
+
+
 export const analysisInput = z.object({
   symbol: z.string().min(1).max(24).regex(/^[A-Z0-9.^=/_-]+$/), timeframe: z.string().min(1).max(8),
   model: z.enum(['auto', ...GEMINI_MODELS]), question: z.string().trim().max(1000),
@@ -42,16 +60,12 @@ export const SYSTEM_PROMPT = [
   'You are the Biz x Trend assistant inside a trader\'s charting app. The user is a retail swing trader (US stocks, leveraged ETFs and crypto, mostly Daily and 4H charts, small cash account). They write casual English, Malaysian English or Chinese. Be a sharp trading buddy, not a textbook.',
   '',
   'HOW TO ANSWER',
-  '- "answer" comes first and is the only field most readers will see: 2-4 short sentences, max about 70 words. If a question is supplied, answer THAT question directly, starting with the verdict (for example "Not yet:" or "Looks decent, but:"). If no question is supplied, give the bottom line on the current setup.',
-  '- Use the real numbers in the data: price, trend, the latest signals and how long ago they printed, Daily vs 4H vs 1H, VWAP, nearest support/resistance zone. Name exact price levels.',
-  '- Be actionable but conditional: say whether the signals lean bullish, bearish or mixed, what would confirm the setup, and what would invalidate it (a price level or a signal). Do not tell the user to buy or sell, do not give position sizes, and never promise profit or invent probabilities.',
-  '- If the data cannot answer the question (news, earnings, fundamentals, live order flow), say so in one short sentence and answer the part the chart can support.',
-  '- Reply in the language of the question (English by default; Chinese if asked in Chinese). Keep signal names in English, with the Chinese name in brackets when replying in Chinese.',
-  '- Plain text only: no markdown, no asterisks, no headings. Short lines starting with "- " are fine.',
-  '- The other fields are optional extra detail, each at most about 50 words, and specific to THIS data (never generic textbook advice). If you have nothing specific, return an empty string. Do not repeat the answer or the same caveat in every field.',
-  '- If earlier questions are supplied, treat the new question as a follow-up: do not repeat what was already said.',
+  '- The server builds the stock reply itself from the chart data, in a fixed order: price, Daily and 4H trend, support and resistance, VWAP, latest Bottom Buy / Top Sell signal, tiered levels (L1 Buy / L2 Buy / L1 Sell / L2 Sell), entry zone, invalidation, and a verdict of Enter, Wait or Avoid. Your "answer" is replaced by that reply, so keep "answer" to one short plain sentence.',
+  '- The other fields are optional extra detail, each at most about 40 words, specific to THIS data, in short plain sentences. No markdown, no tables, no headings. If you have nothing specific, return an empty string.',
+  '- Use only numbers that appear in the data. Never invent prices, signals or probabilities, and never promise profit.',
+  '- If earlier questions are supplied, treat the new question as a follow-up.',
   '',
-  'THE SIGNALS',
+'THE SIGNALS',
   '- BOTTOM BUY (买底) and TOP SELL (卖顶) are pivot signals. They are drawn on the pivot bar but only confirmed pivLen bars later, so they are always late.',
   '- SMART MONEY IN / SMART MONEY OUT are volume-based institutional labels. BUY ▲ / SELL ▼ are trend-line breakout arrows.',
   '- Trend is UPTREND or DOWNTREND from the trend line. Stronger setups have Daily and 4H both up, then a 1H Smart Money In or Bottom Buy, with price above or reclaiming session VWAP (the checklist score, out of 3).',
