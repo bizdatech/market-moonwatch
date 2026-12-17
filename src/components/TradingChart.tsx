@@ -117,7 +117,7 @@ export function TradingChart({
     const slow = chart.addLineSeries({ ...lineOptions, color: rgb("--ema-slow"), lineWidth: 1 });
     const long = chart.addLineSeries({ ...lineOptions, color: rgb("--ema-long"), lineWidth: 2 });
 
-    const vwapLine = chart.addLineSeries({ ...lineOptions, color: "#38bdf8", lineWidth: 2, lineStyle: LineStyle.Solid, title: "VWAP" });
+    const vwapLine = chart.addLineSeries({ ...lineOptions, lastValueVisible: true, color: "#38bdf8", lineWidth: 2, lineStyle: LineStyle.Solid, title: "VWAP" });
 
     let currentKey: string | null = null;
     let firstTime: number | undefined;
