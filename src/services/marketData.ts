@@ -487,6 +487,7 @@ export const ETF_PAIRS: Record<string, string[]> = {
   APP: ["APPX"],
   WDC: ["WDCX"],
   SPCX: ["SPCH"],
+  SPOT: ["SPOG"],
   TSLA: ["TSLL"],
   QQQ: ["TQQQ"],
 };

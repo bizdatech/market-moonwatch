@@ -132,7 +132,7 @@ describe('Market data rules', () => {
     expect(liveAllowed('AXTI', 'Alpaca Extended', new Date('2026-11-24T01:00:00Z'))).toBe(false);
   });
   it('preserves all specified stock and ETF pairings', () => {
-    expect(ETF_PAIRS).toEqual({ AMAT: ['AMA'], AXTI: ['AXTL', 'AXTU'], NVDA: ['NVDX', 'NVDL'], INTC: ['INTW'], APP: ['APPX'], WDC: ['WDCX'], SPCX: ['SPCH'], TSLA: ['TSLL'], QQQ: ['TQQQ'] });
+    expect(ETF_PAIRS).toEqual({ AMAT: ['AMA'], AXTI: ['AXTL', 'AXTU'], NVDA: ['NVDX', 'NVDL'], INTC: ['INTW'], APP: ['APPX'], WDC: ['WDCX'], SPCX: ['SPCH'], SPOT: ['SPOG'], TSLA: ['TSLL'], QQQ: ['TQQQ'] });
   });
   it('creates 400 valid ascending candles without an API key', async () => {
     const network = vi.fn(); vi.stubGlobal('fetch', network);
