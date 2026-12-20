@@ -19,4 +19,8 @@ describe("App routing", () => {
     expect(router.matchRoutes('/crypto').at(-1)?.routeId).toBe('/crypto');
     expect(router.matchRoutes('/').at(-1)?.routeId).toBe('/');
   });
+  it("gives Price Flow its own page", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    expect(router.matchRoutes('/flow').at(-1)?.routeId).toBe('/flow');
+  });
 });

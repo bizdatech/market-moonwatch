@@ -1,3 +1,8 @@
+# Price Flow board
+- [x] Stage 1: FLOW tab with animated US industry price paths, mover cards, stock detail, BTC/ETH strip (Yahoo + Binance).
+- [ ] Stage 2 (next session): more stocks per industry, stock labels on paths, 15m/1h windows, extra polish.
+- [ ] Stage 3 (waits on the user's Moomoo access check): real options/capital-flow readings.
+
 # Gemini risk drawer
 - [x] Replace the right drawer with an in-place left watchlist switch without changing analysis or indicators.
 - [x] Verify the left panel, watchlist return, and unobstructed chart on desktop and phone using controlled market data; no page errors.

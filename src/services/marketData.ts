@@ -496,3 +496,17 @@ export const ETF_PAIRS: Record<string, string[]> = {
 export function isLeveragedETF(symbol: string) {
   return Object.values(ETF_PAIRS).some((list) => list.includes(symbol));
 }
+
+/** Price Flow board feed: today's 5-minute price paths for the fixed US universe (keyless, via the same-origin /api/flow route). */
+export type FlowRow = { s: string; prev: number; t: number[]; c: (number | null)[] };
+export async function fetchFlowBoard(signal?: AbortSignal): Promise<{ at: number; rows: FlowRow[] }> {
+  const json = await getJson("/api/flow", signal ? { signal } : {});
+  if (!json || !Array.isArray(json.rows)) throw new ProviderError("No flow data");
+  return json as { at: number; rows: FlowRow[] };
+}
+/** Last 24 hours of 5-minute closes for one Binance pair, for the BTC/ETH flow strip. */
+export async function fetchCryptoFlow(pair: string, signal?: AbortSignal): Promise<{ times: number[]; closes: number[] }> {
+  const json = await getJson(`https://data-api.binance.vision/api/v3/klines?symbol=${encodeURIComponent(pair)}&interval=5m&limit=288`, signal ? { signal } : {});
+  if (!Array.isArray(json) || !json.length) throw new ProviderError("No Binance data");
+  return { times: json.map((r: (string | number)[]) => Number(r[0]) / 1000), closes: json.map((r: (string | number)[]) => Number(r[4])) };
+}
