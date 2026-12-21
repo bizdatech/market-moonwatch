@@ -107,6 +107,16 @@ async function handle(request: Request) {
     access = (await token({ grant_type: "refresh_token", refresh_token: jar.mm_r, client_id: jar.mm_c })).access_token;
     fresh.push(cookie("mm_a", access ?? "", 7000));
   }
+
+  // Data for the Flow page card.
+  const wanted = url.searchParams.get("json");
+  if (wanted && /^[A-Z]{1,6}$/.test(wanted)) {
+    const money = access ? await get(`US.${wanted}/capital-distribution`, access) : null;
+    const headers = new Headers({ "Content-Type": "application/json", "Cache-Control": "no-store" });
+    fresh.forEach((c) => headers.append("Set-Cookie", c));
+    return new Response(JSON.stringify({ connected: !!access, data: money?.data ?? null }), { headers });
+  }
+
   if (!access) return page("<h2>Moomoo</h2><p>Allow <b>quote read only</b>.</p><a href='/moomoo?connect=1'>Connect Moomoo</a>");
 
   const input = (url.searchParams.get("s") ?? "NVDA").toUpperCase();
