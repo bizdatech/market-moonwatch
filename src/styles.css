@@ -330,7 +330,18 @@
 .flow-crowd path.bear { stroke: var(--trend-down); opacity: .3; }
 .flow-leaders g { cursor: pointer; }
 .flow-leaders .bull, .flow-crypto .btc { --flow: var(--trend-up); }
-.flow-leaders .bear { --flow: var(--trend-down); }
+.flow-leaders .bear { --flow: var(--trend-down); } .flow-leaders .flat { --flow: var(--foreground); }
+.flow-map { cursor: crosshair; touch-action: pan-y; }
+.flow-name { position: absolute; z-index: 1; display: inline-flex; align-items: center; gap: 4px; transform: translate(-3px, -50%); padding: 1px 5px 1px 0; border-radius: 999px; font: 800 9px var(--font-mono); letter-spacing: .04em; color: var(--foreground); background: color-mix(in oklab, var(--chart) 78%, transparent); pointer-events: none; white-space: nowrap; transition: top .5s ease, left .5s ease; }
+.flow-name.bull { --flow: var(--trend-up); } .flow-name.bear { --flow: var(--trend-down); } .flow-name.flat { --flow: var(--foreground); }
+.flow-name i { width: 6px; height: 6px; border-radius: 50%; background: var(--flow); box-shadow: 0 0 8px 2px var(--flow); animation: flow-dot 1.8s ease-in-out infinite; }
+.flow-name em { font-style: normal; color: var(--flow); }
+.flow-name.sel { z-index: 2; font-size: 11px; padding: 2px 7px 2px 0; background: var(--chart); box-shadow: 0 0 0 1px var(--flow), 0 0 12px color-mix(in oklab, var(--flow) 45%, transparent); }
+@keyframes flow-dot { 50% { transform: scale(1.6); opacity: .55; } }
+.flow-window { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 2px; background: color-mix(in oklab, var(--chart) 80%, transparent); }
+.flow-window button { padding: 4px 11px; border-radius: 999px; font: 700 11px var(--font-mono); color: var(--muted-foreground); transition: background .15s, color .15s; }
+.flow-window button:hover { color: var(--foreground); }
+.flow-window button.active { background: var(--primary); color: var(--primary-foreground); }
 .flow-crypto .btc { --flow: var(--gold); } .flow-crypto .eth { --flow: var(--atr-band); }
 .flow-leaders .glow, .flow-crypto .glow { stroke: var(--flow); stroke-width: 1.6; opacity: .75; filter: drop-shadow(0 0 4px var(--flow)); }
 .flow-leaders .dash, .flow-crypto .dash { stroke: color-mix(in oklab, var(--flow) 35%, white); stroke-width: 2; stroke-dasharray: 3 22; animation: flow-run 1.6s linear infinite; }
@@ -363,7 +374,7 @@
 .flow-crypto svg { width: 100%; height: 110px; display: block; }
 .flow-crypto .legend { display: flex; gap: 16px; margin-top: 6px; font: 12px var(--font-mono); } .flow-crypto .legend a { color: var(--foreground); text-decoration: none; }
 .flow-crypto .legend .btc b { color: var(--gold); } .flow-crypto .legend .eth b { color: var(--atr-band); } .flow-crypto .legend span { color: var(--muted-foreground); }
-@media (prefers-reduced-motion: reduce) { .flow-leaders .dash, .flow-crypto .dash, .flow-live.on { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .flow-leaders .dash, .flow-crypto .dash, .flow-live.on, .flow-name i { animation: none; } .flow-name { transition: none; } }
 @media (max-width: 900px) {
   .flow-top, .flow-grid, .flow-bottom { padding-left: 12px; padding-right: 12px; } .flow-foot { padding: 4px 12px 20px; }
   .flow-tag.t0, .flow-tag.zero { display: none; }

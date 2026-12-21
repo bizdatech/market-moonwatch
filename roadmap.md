@@ -1,6 +1,6 @@
 # Price Flow board
 - [x] Stage 1: FLOW tab with animated US industry price paths, mover cards, stock detail, BTC/ETH strip (Yahoo + Binance).
-- [ ] Stage 2 (next session): more stocks per industry, stock labels on paths, 15m/1h windows, extra polish.
+- [x] Stage 2: 144 stocks (12 per industry), name tags on highlighted paths, pick any line by pointing at it, Today / Last hour / Last 15 min windows.
 - [ ] Stage 3 (waits on the user's Moomoo access check): real options/capital-flow readings.
 
 # Gemini risk drawer

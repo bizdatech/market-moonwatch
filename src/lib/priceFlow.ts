@@ -20,6 +20,15 @@ export function buildSeries(symbol: string, sector: string, prevClose: number, t
   return { symbol, sector, prevClose, open, last, times: t, pct: c.map((x) => pctFrom(open, x)) };
 }
 
+/** The same path cut to its last `seconds` and re-measured from the first price inside that window. */
+export function windowSeries(s: FlowSeries, seconds: number): FlowSeries | null {
+  const from = (s.times[s.times.length - 1] ?? 0) - seconds;
+  const i = s.times.findIndex((t) => t >= from);
+  if (i < 0 || s.times.length - i < 2) return null;
+  const base = 1 + (s.pct[i] ?? 0) / 100;
+  return { ...s, open: s.open * base, times: s.times.slice(i), pct: s.pct.slice(i).map((p) => ((1 + p / 100) / base - 1) * 100) };
+}
+
 export function breadth(list: FlowSeries[]) {
   let up = 0, down = 0, flat = 0;
   for (const s of list) { const d = direction(lastPct(s)); if (d === "bull") up++; else if (d === "bear") down++; else flat++; }

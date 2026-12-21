@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSeries, breadth, direction, leaders, priceChecks, sectorFlow, FLAT_BAND, type FlowSeries } from "./priceFlow";
+import { buildSeries, breadth, direction, leaders, priceChecks, sectorFlow, windowSeries, FLAT_BAND, type FlowSeries } from "./priceFlow";
 
 const mk = (symbol: string, sector: string, closes: (number | null)[], prev = 100): FlowSeries => {
   const s = buildSeries(symbol, sector, prev, closes.map((_, i) => 1000 + i * 1800), closes);
@@ -29,6 +29,14 @@ describe("price flow", () => {
     const { bulls, bears } = leaders([mk("A", "X", [100, 103]), mk("B", "X", [100, 101]), mk("C", "X", [100, 100.05]), mk("D", "X", [100, 96]), mk("E", "X", [100, 99])], 2);
     expect(bulls.map((s) => s.symbol)).toEqual(["A", "B"]);
     expect(bears.map((s) => s.symbol)).toEqual(["D", "E"]);
+  });
+  it("re-measures a shorter window from the first price inside it", () => {
+    const w = windowSeries(mk("A", "X", [100, 110, 121, 108.9]), 3600);
+    expect(w?.open).toBeCloseTo(110);
+    expect(w?.pct[0]).toBe(0);
+    expect(w?.pct[1]).toBeCloseTo(10);
+    expect(w?.pct[2]).toBeCloseTo(-1);
+    expect(windowSeries(mk("B", "X", [100, 101]), 600)).toBeNull();
   });
   it("passes all four price checks only when price, last hour, industry and hold agree", () => {
     const strong = mk("A", "X", [100, 100.5, 101, 101.5, 102], 99);
