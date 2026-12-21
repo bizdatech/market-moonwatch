@@ -88,3 +88,63 @@ async function handle(request: Request) {
     headers.append("Set-Cookie", cookie("mm_v", `${state}.${verifier}`, 600));
     return new Response(null, { status: 302, headers });
   }
+
+  // Step 2: Moomoo sends you back with a code; swap it for tokens.
+  const code = url.searchParams.get("code");
+  if (code) {
+    const [state, verifier] = (jar.mm_v ?? "").split(".");
+    if (!state || !verifier || state !== url.searchParams.get("state")) return page("<p>Sign-in expired.</p><a href='/moomoo?connect=1'>Try again</a>");
+    const t = await token({ grant_type: "authorization_code", code, client_id: jar.mm_c ?? "", redirect_uri: redirect, code_verifier: verifier });
+    const headers = new Headers({ Location: "/moomoo" });
+    headers.append("Set-Cookie", cookie("mm_a", t.access_token ?? "", 7000));
+    headers.append("Set-Cookie", cookie("mm_r", t.refresh_token ?? "", 1209600));
+    return new Response(null, { status: 302, headers });
+  }
+
+  const fresh: string[] = [];
+  let access = jar.mm_a;
+  if (!access && jar.mm_r && jar.mm_c) {
+    access = (await token({ grant_type: "refresh_token", refresh_token: jar.mm_r, client_id: jar.mm_c })).access_token;
+    fresh.push(cookie("mm_a", access ?? "", 7000));
+  }
+  if (!access) return page("<h2>Moomoo</h2><p>Allow <b>quote read only</b>.</p><a href='/moomoo?connect=1'>Connect Moomoo</a>");
+
+  const input = (url.searchParams.get("s") ?? "NVDA").toUpperCase();
+  const symbol = /^[A-Z]{1,6}$/.test(input) ? input : "NVDA";
+  const [money, options] = await Promise.all([
+    get(`US.${symbol}/capital-distribution`, access),
+    get(`US.${symbol}/option-chain-statistic`, access),
+  ]);
+
+  const d = money.data;
+  const rows = d
+    ? ([["Super large", "super"], ["Large", "big"], ["Medium", "mid"], ["Small", "small"]] as const)
+        .map(([label, key]) => {
+          const net = Number(d[`capital_in_${key}`]) - Number(d[`capital_out_${key}`]);
+          return `<tr><td>${label} orders</td><td class="${net >= 0 ? "up" : "down"}">${net >= 0 ? "+" : "-"}$${(Math.abs(net) / 1e6).toFixed(1)}M</td></tr>`;
+        })
+        .join("")
+    : "";
+
+  return page(
+    `<h2>${symbol}</h2><form><input name="s" value="${symbol}"><button>Show</button></form>
+<h3>Money flow today (in minus out)</h3>${rows ? `<table>${rows}</table>` : `<pre>${esc(JSON.stringify(money, null, 2))}</pre>`}
+<h3>Options (raw)</h3><pre>${esc(JSON.stringify(options.data ?? options, null, 2))}</pre>
+<a href="/moomoo?logout=1">Disconnect</a>`,
+    fresh,
+  );
+}
+
+export const Route = createFileRoute("/moomoo")({
+  server: {
+    handlers: {
+      GET: async ({ request }) => {
+        try {
+          return await handle(request);
+        } catch (error) {
+          return page(`<p>${esc(error instanceof Error ? error.message : error)}</p><a href="/moomoo?logout=1">Reset</a>`);
+        }
+      },
+    },
+  },
+});
