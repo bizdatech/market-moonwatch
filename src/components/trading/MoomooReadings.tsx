@@ -1,25 +1,59 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { MoomooReadings as Readings } from '@/lib/moomoo';
 
+const CACHE_MS = 60_000;
+const CONNECTED_KEY = 'moomoo-connected';
+const cache = new Map<string, { data: Readings; cachedAt: number }>();
+
+function wasConnected() {
+  try { return window.sessionStorage.getItem(CONNECTED_KEY) === 'true'; } catch { return false; }
+}
+
+function rememberConnection(connected: boolean) {
+  try { window.sessionStorage.setItem(CONNECTED_KEY, String(connected)); } catch { /* Storage can be unavailable. */ }
+}
+
 export function MoomooReadings({ symbol, price, compact = false }: { symbol: string; price: number; compact?: boolean }) {
   const [data, setData] = useState<Readings | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [connectedBefore, setConnectedBefore] = useState(false);
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
-  async function load() {
+  const priceRef = useRef(price);
+  priceRef.current = price;
+
+  const load = useCallback(async () => {
     request.current?.abort(); const controller = new AbortController(); request.current = controller;
     setBusy(true); setError('');
     try {
-      const response = await fetch(`/moomoo?json=1&s=${encodeURIComponent(symbol)}&price=${price}`, { signal: controller.signal, cache: 'no-store' });
+      const response = await fetch(`/moomoo?json=1&s=${encodeURIComponent(symbol)}&price=${priceRef.current}`, { signal: controller.signal, cache: 'no-store' });
       if (!response.ok) throw new Error('request');
-      setData(await response.json() as Readings);
-    } catch { if (!controller.signal.aborted) setError('Moomoo did not answer. Try again.'); }
-    finally { if (!controller.signal.aborted) setBusy(false); }
-  }
+      const next = await response.json() as Readings;
+      cache.set(symbol, { data: next, cachedAt: Date.now() });
+      rememberConnection(next.connected);
+      if (controller.signal.aborted || request.current !== controller) return;
+      setData(next); setConnectedBefore(next.connected);
+    } catch { if (!controller.signal.aborted && request.current === controller) setError('Moomoo did not answer. Try again.'); }
+    finally { if (!controller.signal.aborted && request.current === controller) setBusy(false); }
+  }, [symbol]);
+
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    request.current?.abort(); setError('');
+    const cached = cache.get(symbol);
+    const fresh = cached && Date.now() - cached.cachedAt < CACHE_MS ? cached.data : null;
+    if (cached && !fresh) cache.delete(symbol);
+    setData(fresh);
+    const autoLoad = wasConnected();
+    setConnectedBefore(fresh?.connected ?? autoLoad);
+    if (fresh || !autoLoad) { setBusy(false); return; }
+    setBusy(true);
+    const timer = window.setTimeout(() => void load(), 400);
+    return () => { window.clearTimeout(timer); request.current?.abort(); };
+  }, [symbol, load]);
   const wall = (v: Readings['putFloor']) => v ? `$${v.strike.toFixed(2)} · ${v.openInterest.toLocaleString()} OI` : 'not available';
   return <section className={`moomoo-readings ${compact ? 'compact' : ''}`} aria-label={compact ? 'Option walls' : 'Moomoo stock readings'}>
     <div className="moomoo-heading"><strong>{compact ? 'OPTION WALLS' : 'MOOMOO · STOCK READINGS'}</strong><Button variant="ghost" size="sm" disabled={busy} onClick={() => void load()}>{busy ? 'Loading Moomoo…' : data ? 'Refresh Moomoo' : compact ? 'Load option walls' : 'Load Moomoo'}</Button></div>
-    {!data && !busy && <p>On demand only · <a href="/moomoo" target="_blank" rel="noopener noreferrer">Connect Moomoo</a></p>}
+    {!data && !busy && !connectedBefore && <p>On demand only · <a href="/moomoo" target="_blank" rel="noopener noreferrer">Connect Moomoo</a></p>}
     {data && !data.connected && <p>Moomoo is not connected or sign-in expired. <a href="/moomoo" target="_blank" rel="noopener noreferrer">Connect Moomoo</a>, then retry.</p>}
     {data?.connected && <>
       <dl><div><dt>Put floor · OI concentration</dt><dd className="text-up">{wall(data.putFloor)}</dd></div><div><dt>Call wall · OI concentration</dt><dd className="text-down">{wall(data.callWall)}</dd></div></dl>
