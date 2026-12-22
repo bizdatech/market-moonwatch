@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { MoomooReadings as Readings } from '@/lib/moomoo';
+import { getLevelsEnabled, setLevelsEnabled, setMoomooLevels } from '@/lib/moomooLevels';
 
 const CACHE_MS = 60_000;
 const CONNECTED_KEY = 'moomoo-connected';
 const cache = new Map<string, { data: Readings; cachedAt: number }>();
+
+function publish(symbol: string, d: Readings) {
+  if (d.connected) setMoomooLevels(symbol, { putFloor: d.putFloor?.strike ?? null, callWall: d.callWall?.strike ?? null, maxPain: d.maxPain?.strike ?? null });
+}
 
 function wasConnected() {
   try { return window.sessionStorage.getItem(CONNECTED_KEY) === 'true'; } catch { return false; }
@@ -17,6 +22,8 @@ function rememberConnection(connected: boolean) {
 export function MoomooReadings({ symbol, price, compact = false }: { symbol: string; price: number; compact?: boolean }) {
   const [data, setData] = useState<Readings | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [connectedBefore, setConnectedBefore] = useState(false);
+  const [onChart, setOnChart] = useState(true);
+  useEffect(() => setOnChart(getLevelsEnabled()), []);
   const request = useRef<AbortController | null>(null);
   const priceRef = useRef(price);
   priceRef.current = price;
@@ -31,7 +38,7 @@ export function MoomooReadings({ symbol, price, compact = false }: { symbol: str
       cache.set(symbol, { data: next, cachedAt: Date.now() });
       rememberConnection(next.connected);
       if (controller.signal.aborted || request.current !== controller) return;
-      setData(next); setConnectedBefore(next.connected);
+      publish(symbol, next); setData(next); setConnectedBefore(next.connected);
     } catch { if (!controller.signal.aborted && request.current === controller) setError('Moomoo did not answer. Try again.'); }
     finally { if (!controller.signal.aborted && request.current === controller) setBusy(false); }
   }, [symbol]);
@@ -42,7 +49,7 @@ export function MoomooReadings({ symbol, price, compact = false }: { symbol: str
     const cached = cache.get(symbol);
     const fresh = cached && Date.now() - cached.cachedAt < CACHE_MS ? cached.data : null;
     if (cached && !fresh) cache.delete(symbol);
-    setData(fresh);
+    setData(fresh); if (fresh) publish(symbol, fresh);
     const autoLoad = wasConnected();
     setConnectedBefore(fresh?.connected ?? autoLoad);
     if (fresh || !autoLoad) { setBusy(false); return; }
@@ -53,6 +60,7 @@ export function MoomooReadings({ symbol, price, compact = false }: { symbol: str
   const wall = (v: Readings['putFloor']) => v ? `$${v.strike.toFixed(2)} · ${v.openInterest.toLocaleString()} OI` : 'not available';
   return <section className={`moomoo-readings ${compact ? 'compact' : ''}`} aria-label={compact ? 'Option walls' : 'Moomoo stock readings'}>
     <div className="moomoo-heading"><strong>{compact ? 'OPTION WALLS' : 'MOOMOO · STOCK READINGS'}</strong><Button variant="ghost" size="sm" disabled={busy} onClick={() => void load()}>{busy ? 'Loading Moomoo…' : data ? 'Refresh Moomoo' : compact ? 'Load option walls' : 'Load Moomoo'}</Button></div>
+    {data?.connected && <label className="moomoo-chart-toggle"><input type="checkbox" checked={onChart} onChange={e => { setOnChart(e.target.checked); setLevelsEnabled(e.target.checked); }} /> Show put / call / max pain lines on chart</label>}
     {!data && !busy && !connectedBefore && <p>On demand only · <a href="/moomoo" target="_blank" rel="noopener noreferrer">Connect Moomoo</a></p>}
     {data && !data.connected && <p>Moomoo is not connected or sign-in expired. <a href="/moomoo" target="_blank" rel="noopener noreferrer">Connect Moomoo</a>, then retry.</p>}
     {data?.connected && <>
