@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CryptoRouteImport } from './routes/crypto'
 import { Route as FlowRouteImport } from './routes/flow'
+import { Route as MoomooRouteImport } from './routes/moomoo'
 import { Route as ApiFlowRouteImport } from './routes/api.flow'
 import { Route as ApiYahooRouteImport } from './routes/api.yahoo'
 
@@ -30,6 +31,11 @@ const FlowRoute = FlowRouteImport.update({
   path: '/flow',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MoomooRoute = MoomooRouteImport.update({
+  id: '/moomoo',
+  path: '/moomoo',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiFlowRoute = ApiFlowRouteImport.update({
   id: '/api/flow',
   path: '/api/flow',
@@ -45,6 +51,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/crypto': typeof CryptoRoute
   '/flow': typeof FlowRoute
+  '/moomoo': typeof MoomooRoute
   '/api/flow': typeof ApiFlowRoute
   '/api/yahoo': typeof ApiYahooRoute
 }
@@ -52,6 +59,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/crypto': typeof CryptoRoute
   '/flow': typeof FlowRoute
+  '/moomoo': typeof MoomooRoute
   '/api/flow': typeof ApiFlowRoute
   '/api/yahoo': typeof ApiYahooRoute
 }
@@ -60,21 +68,30 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/crypto': typeof CryptoRoute
   '/flow': typeof FlowRoute
+  '/moomoo': typeof MoomooRoute
   '/api/flow': typeof ApiFlowRoute
   '/api/yahoo': typeof ApiYahooRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/crypto' | '/flow' | '/api/flow' | '/api/yahoo'
+  fullPaths: '/' | '/crypto' | '/flow' | '/moomoo' | '/api/flow' | '/api/yahoo'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/crypto' | '/flow' | '/api/flow' | '/api/yahoo'
-  id: '__root__' | '/' | '/crypto' | '/flow' | '/api/flow' | '/api/yahoo'
+  to: '/' | '/crypto' | '/flow' | '/moomoo' | '/api/flow' | '/api/yahoo'
+  id:
+    | '__root__'
+    | '/'
+    | '/crypto'
+    | '/flow'
+    | '/moomoo'
+    | '/api/flow'
+    | '/api/yahoo'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CryptoRoute: typeof CryptoRoute
   FlowRoute: typeof FlowRoute
+  MoomooRoute: typeof MoomooRoute
   ApiFlowRoute: typeof ApiFlowRoute
   ApiYahooRoute: typeof ApiYahooRoute
 }
@@ -102,6 +119,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FlowRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/moomoo': {
+      id: '/moomoo'
+      path: '/moomoo'
+      fullPath: '/moomoo'
+      preLoaderRoute: typeof MoomooRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/flow': {
       id: '/api/flow'
       path: '/api/flow'
@@ -123,6 +147,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CryptoRoute: CryptoRoute,
   FlowRoute: FlowRoute,
+  MoomooRoute: MoomooRoute,
   ApiFlowRoute: ApiFlowRoute,
   ApiYahooRoute: ApiYahooRoute,
 }

@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { z } from "zod";
+import { loadMoomooReadings } from "@/lib/moomoo.server";
 
 // Private Moomoo page at /moomoo. Read-only. Tokens stay in HttpOnly cookies in the
 // signed-in browser only, so other visitors never see your data. Nothing is stored on the server.
@@ -42,7 +44,7 @@ async function token(form: Record<string, string>) {
     body: new URLSearchParams(form),
   });
   const data = (await res.json()) as { access_token?: string; refresh_token?: string };
-  if (!data.access_token) throw new Error(`Moomoo sign-in failed: ${JSON.stringify(data)}`);
+  if (!data.access_token) throw new Error("Moomoo sign-in failed. Reconnect and try again.");
   return data;
 }
 
@@ -56,6 +58,9 @@ async function handle(request: Request) {
   const host = request.headers.get("x-forwarded-host") ?? url.host;
   const redirect = `https://${host}/moomoo`;
   const jar = readCookies(request);
+  const json = url.searchParams.has("json");
+  const validated = json ? z.object({ s: z.string().regex(/^[A-Z]{1,6}$/), price: z.coerce.number().positive().finite().max(1000000) }).safeParse(Object.fromEntries(url.searchParams)) : null;
+  if (validated && !validated.success) return Response.json({ error: "Invalid stock or reference price" }, { status: 400, headers: { "Cache-Control": "no-store" } });
 
   if (url.searchParams.has("logout")) {
     return page("<p>Disconnected.</p><a href='/moomoo'>Connect again</a>", [cookie("mm_a", "", 0), cookie("mm_r", "", 0), cookie("mm_c", "", 0)]);
@@ -92,9 +97,9 @@ async function handle(request: Request) {
   // Step 2: Moomoo sends you back with a code; swap it for tokens.
   const code = url.searchParams.get("code");
   if (code) {
-    const [state, verifier] = (jar.mm_v ?? "").split(".");
+    const [state, verifier] = (jar["mm_v"] ?? "").split(".");
     if (!state || !verifier || state !== url.searchParams.get("state")) return page("<p>Sign-in expired.</p><a href='/moomoo?connect=1'>Try again</a>");
-    const t = await token({ grant_type: "authorization_code", code, client_id: jar.mm_c ?? "", redirect_uri: redirect, code_verifier: verifier });
+    const t = await token({ grant_type: "authorization_code", code, client_id: jar["mm_c"] ?? "", redirect_uri: redirect, code_verifier: verifier });
     const headers = new Headers({ Location: "/moomoo" });
     headers.append("Set-Cookie", cookie("mm_a", t.access_token ?? "", 7000));
     headers.append("Set-Cookie", cookie("mm_r", t.refresh_token ?? "", 1209600));
@@ -102,10 +107,16 @@ async function handle(request: Request) {
   }
 
   const fresh: string[] = [];
-  let access = jar.mm_a;
-  if (!access && jar.mm_r && jar.mm_c) {
-    access = (await token({ grant_type: "refresh_token", refresh_token: jar.mm_r, client_id: jar.mm_c })).access_token;
+  let access = jar["mm_a"];
+  if (!access && jar["mm_r"] && jar["mm_c"]) {
+    access = (await token({ grant_type: "refresh_token", refresh_token: jar["mm_r"], client_id: jar["mm_c"] })).access_token;
     fresh.push(cookie("mm_a", access ?? "", 7000));
+  }
+  if (json) {
+    const headers = new Headers({ "Cache-Control": "private, no-store", "Vary": "Cookie" });
+    fresh.forEach(c => headers.append("Set-Cookie", c));
+    if (!access) return Response.json({ symbol: validated?.success ? validated.data.s : "", connected: false, capital: [], capitalAt: null, calls: null, puts: null, iv: null, expiry: null, putFloor: null, callWall: null, contractsRequested: 0, contractsReturned: 0, loadedAt: Date.now() }, { headers });
+    if (validated?.success) return Response.json(await loadMoomooReadings(validated.data.s, validated.data.price, access), { headers });
   }
   if (!access) return page("<h2>Moomoo</h2><p>Allow <b>quote read only</b>.</p><a href='/moomoo?connect=1'>Connect Moomoo</a>");
 
@@ -142,6 +153,7 @@ export const Route = createFileRoute("/moomoo")({
         try {
           return await handle(request);
         } catch (error) {
+          if (new URL(request.url).searchParams.has("json")) return Response.json({ error: "Moomoo sign-in needs reconnecting", connected: false }, { headers: { "Cache-Control": "private, no-store" } });
           return page(`<p>${esc(error instanceof Error ? error.message : error)}</p><a href="/moomoo?logout=1">Reset</a>`);
         }
       },

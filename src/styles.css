@@ -383,3 +383,18 @@
   .flow-board { grid-template-columns: minmax(0, 1fr) 112px; height: 470px; } .flow-card small { display: none; } .flow-card { grid-template-columns: auto 1fr; padding: 0 6px; } .flow-card span { text-align: right; font-size: 10px; }
   .flow-detail dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .flow-detail ul { grid-template-columns: minmax(0, 1fr); } .flow-detail .head { flex-wrap: wrap; }
 }
+
+/* On-demand provider context stays inside existing cards. */
+.flow-card-price { display: block; font-size: 9px; font-style: normal; color: var(--foreground); }
+.moomoo-readings { border-top: 1px solid var(--border); margin-top: 8px; padding: 8px 12px; font: 10px var(--font-mono); }
+.moomoo-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.moomoo-heading strong { font-size: 9px; color: var(--muted-foreground); }
+.moomoo-readings p { color: var(--muted-foreground); font-size: 9px; line-height: 1.5; margin: 5px 0; }
+.moomoo-readings a { color: var(--primary); text-decoration: underline; }
+.moomoo-readings dl { display: grid; grid-template-columns: 1fr; gap: 6px; padding: 6px 0; }
+.moomoo-readings dl > div { display: flex; justify-content: space-between; gap: 8px; }
+.moomoo-readings dd { margin: 0; text-align: right; }
+.moomoo-readings.compact { padding: 6px 10px; }
+.moomoo-readings.compact dl > div { flex-direction: column; gap: 2px; }
+.moomoo-readings.compact dd { text-align: left; }
+.moomoo-readings.compact p { max-height: 48px; overflow: auto; }

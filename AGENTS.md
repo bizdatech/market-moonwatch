@@ -54,3 +54,5 @@ use the editor.
 - Keep floating pointer prices in TradingChart using candle coordinateToPrice and direct DOM updates; this preserves magnet crosshairs and avoids workspace rerenders during mouse/touch movement.
 - Select brief levels only via `pickLevel` (`src/lib/stockBrief.ts`, `LEVEL_WINDOW_ATR`) so stale far levels never drive entries or invalidation.
 - Price Flow lives at /flow as its own board (`src/components/flow`, maths in `src/lib/priceFlow.ts`, fixed universe in `src/lib/flowUniverse.ts`, batched keyless feed in `/api/flow`); it is price-only, so never label it with options or positioning terms until a provider supplies that data.
+
+- Keep Moomoo read-only calls behind the existing `/moomoo` HttpOnly session, returning only normalized readings with private no-store caching; use on-demand reads capped at 40 nearest-expiry option contracts, never chart polling, because credentials and quota must stay isolated.

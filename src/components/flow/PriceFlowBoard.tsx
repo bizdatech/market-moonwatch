@@ -2,6 +2,7 @@ import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { ArrowUpRight, ChartCandlestick, Check, Minus, Pause, Play, RefreshCw } from 'lucide-react';
+import { MoomooReadings } from '@/components/trading/MoomooReadings';
 import { Button } from '@/components/ui/button';
 import { FLOW_SECTORS } from '@/lib/flowUniverse';
 import { buildSeries, breadth, direction, lastPct, leaders, pctFrom, priceChecks, sectorFlow, windowSeries, type FlowSeries } from '@/lib/priceFlow';
@@ -156,13 +157,13 @@ export function PriceFlowBoard() {
                 return <g key={s.symbol} className={cls} onClick={() => setPicked(s.symbol)}><path className="glow" d={d} /><path className="dash" d={d} /></g>;
               })}</g>
             </svg>
-            {labels.map(({ s, x, y }) => <span key={s.symbol} className={`flow-name ${direction(lastPct(s))} ${focus(s.symbol) ? 'sel' : ''}`} style={{ left: `${(x / W) * 100}%`, top: `${(y / H) * 100}%` }}><i />{s.symbol}{focus(s.symbol) ? <em>{fmt(lastPct(s))}</em> : null}</span>)}
+            {labels.map(({ s, x, y }) => <span key={s.symbol} className={`flow-name ${direction(lastPct(s))} ${focus(s.symbol) ? 'sel' : ''}`} style={{ left: `${(x / W) * 100}%`, top: `${(y / H) * 100}%` }}><i />{s.symbol} <em>${s.last.toFixed(2)}</em>{focus(s.symbol) ? <em>{fmt(lastPct(s))}</em> : null}</span>)}
             <span className="flow-tag bull">BULLISH · +{geo.scale.toFixed(geo.scale < 1 ? 2 : 1)}%</span><span className="flow-tag bear">BEARISH · −{geo.scale.toFixed(geo.scale < 1 ? 2 : 1)}%</span><span className="flow-tag zero">0% · {period.tag}</span>
             <span className="flow-tag t0">{win ? period.tag : '09:30 ET'}</span><span className="flow-tag t1">{win ? 'LATEST' : '16:00 ET'}</span>
           </>}
         </div>
         <div className="flow-cards" aria-label="Strongest movers">
-          {cards.map(s => { const p = lastPct(s), d = direction(p); return <button key={s.symbol} type="button" style={{ gridRow: (slots.get(s.symbol) ?? 0) + 1 }} className={`flow-card ${d} ${selected?.symbol === s.symbol ? 'sel' : ''}`} aria-pressed={selected?.symbol === s.symbol} onClick={() => setPicked(s.symbol)}><b>{s.symbol}</b><small>{SHORT_OF.get(s.sector) ?? ''}</small><span>{fmt(p)}</span></button>; })}
+          {cards.map(s => { const p = lastPct(s), d = direction(p); return <button key={s.symbol} type="button" style={{ gridRow: (slots.get(s.symbol) ?? 0) + 1 }} className={`flow-card ${d} ${selected?.symbol === s.symbol ? 'sel' : ''}`} aria-pressed={selected?.symbol === s.symbol} onClick={() => setPicked(s.symbol)}><b>{s.symbol}</b><small>{SHORT_OF.get(s.sector) ?? ''}</small><span><em className="flow-card-price">${s.last.toFixed(2)}</em>{fmt(p)}</span></button>; })}
         </div>
       </section>
     </div>
@@ -173,6 +174,7 @@ export function PriceFlowBoard() {
         <dl><div><dt>Last price</dt><dd>${full.last.toFixed(2)}</dd></div><div><dt>From session start</dt><dd className="move">{fmt(lastPct(full))}</dd></div><div><dt>Vs yesterday's close</dt><dd>{fmt(pctFrom(full.prevClose, full.last))}</dd></div><div><dt>Industry</dt><dd>{fmt(selectedSector?.median ?? 0)}</dd></div></dl>
         <ul>{checks.checks.map(c => <li key={c.label} className={c.pass ? 'pass' : ''}>{c.pass ? <Check size={13} /> : <Minus size={13} />}{c.label}</li>)}</ul>
         <p className="note">{checks.passed} of 4 price checks agree{win ? ' — these figures cover the whole session, not only the chosen window' : ''}. Built from price only — no options or position data, and not a forecast.</p>
+        <MoomooReadings key={full.symbol} symbol={full.symbol} price={full.last} />
       </section>}
       <section className="flow-crypto" aria-label="Bitcoin and Ethereum flow">
         <div className="head"><h3>BTC · ETH FLOW <small>last 24h</small></h3>{cryptoLead && <span>Leading: <b>{cryptoLead.symbol}</b></span>}</div>
@@ -183,6 +185,6 @@ export function PriceFlowBoard() {
         <div className="legend">{crypto.map(s => <Link key={s.symbol} to="/crypto" className={s.symbol.toLowerCase()}><b>{s.symbol}</b> ${s.last.toLocaleString('en-US', { maximumFractionDigits: 0 })} <span>{fmt(lastPct(s))}</span></Link>)}</div></> : <p className="flow-empty">Loading Bitcoin and Ethereum…</p>}
       </section>
     </div>
-    <p className="flow-foot">Price Flow uses free Yahoo prices (5-minute steps, can lag the market slightly) and Binance for BTC/ETH. Options and capital-flow readings are not included in this version.</p>
+    <p className="flow-foot">Price Flow uses free Yahoo prices (5-minute steps, can lag the market slightly) and Binance for BTC/ETH. Moomoo readings load only when requested for the selected stock; quote permissions apply. The animated map and price checks remain price-only.</p>
   </main>;
 }
