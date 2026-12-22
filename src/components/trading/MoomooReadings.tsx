@@ -56,10 +56,10 @@ export function MoomooReadings({ symbol, price, compact = false }: { symbol: str
     {!data && !busy && !connectedBefore && <p>On demand only · <a href="/moomoo" target="_blank" rel="noopener noreferrer">Connect Moomoo</a></p>}
     {data && !data.connected && <p>Moomoo is not connected or sign-in expired. <a href="/moomoo" target="_blank" rel="noopener noreferrer">Connect Moomoo</a>, then retry.</p>}
     {data?.connected && <>
-      <dl><div><dt>Put floor · OI concentration</dt><dd className="text-up">{wall(data.putFloor)}</dd></div><div><dt>Call wall · OI concentration</dt><dd className="text-down">{wall(data.callWall)}</dd></div></dl>
+      <dl><div><dt>Put floor · OI concentration</dt><dd className="text-up">{wall(data.putFloor)}</dd></div><div><dt>Call wall · OI concentration</dt><dd className="text-down">{wall(data.callWall)}</dd></div><div><dt>Max pain · nearest expiry{data.maxPain?.expiry ? ` (${data.maxPain.expiry})` : ''}</dt><dd>{data.maxPain ? `$${data.maxPain.strike.toFixed(2)}` : 'not available'}</dd></div></dl>
       {!compact && <><dl>{data.capital.map(c => <div key={c.label}><dt>{c.label} orders · net</dt><dd className={c.net !== null && c.net < 0 ? 'text-down' : 'text-up'}>{c.net === null ? 'not available' : `${c.net >= 0 ? '+' : '−'}$${(Math.abs(c.net) / 1e6).toFixed(2)}M`}</dd></div>)}<div><dt>Call / put volume · all returned expiries</dt><dd>{data.calls?.toLocaleString() ?? 'not available'} / {data.puts?.toLocaleString() ?? 'not available'}</dd></div><div><dt>Underlying IV</dt><dd>{data.iv !== null ? `${data.iv.toFixed(2)}%` : 'not available'}</dd></div></dl>{data.capitalAt && <p>Capital snapshot: {new Date(data.capitalAt).toLocaleString()}</p>}</>}
       <p>{data.expiry ? `Expiry ${data.expiry} · ${data.contractsReturned}/${data.contractsRequested} contracts with OI` : 'No eligible option contracts returned'} · fetched {new Date(data.loadedAt).toLocaleTimeString()}</p>
-      <p>Nearest expiry, up to 20 strikes per side within 15% of reference price. OI is not a guaranteed floor, ceiling or target; it does not identify buyers or sellers. Bottom Buy timing and win rate are unchanged.</p>
+      <p>Nearest expiry, up to 20 strikes per side within 15% of reference price. OI is not a guaranteed floor, ceiling or target; it does not identify buyers or sellers. Max pain is a reference level, not a prediction. Bottom Buy timing and win rate are unchanged.</p>
     </>}
     {(error || data?.error) && <p role="status">{error || data?.error}</p>}
   </section>;
