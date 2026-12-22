@@ -1,9 +1,9 @@
-import { numeric, record, selectContracts, optionWalls, type MoomooReadings } from './moomoo';
+import { numeric, record, selectContracts, optionWalls, nearestMaxPain, type MoomooReadings } from './moomoo';
 
 export async function loadMoomooReadings(symbol: string, price: number, access: string): Promise<MoomooReadings> {
-  const result: MoomooReadings = { symbol, connected: true, capital: [], capitalAt: null, calls: null, puts: null, iv: null, expiry: null, putFloor: null, callWall: null, contractsRequested: 0, contractsReturned: 0, loadedAt: Date.now() };
+  const result: MoomooReadings = { symbol, connected: true, capital: [], capitalAt: null, calls: null, puts: null, iv: null, expiry: null, putFloor: null, callWall: null, maxPain: null, contractsRequested: 0, contractsReturned: 0, loadedAt: Date.now() };
   const errors: string[] = [];
-  async function read(path: string, codes?: string[]) {
+  async function read(path: string, codes?: string[], optional = false) {
     try {
       const res = await fetch(`https://webapi.moomoo.com/api/v1.0/quote/${path}`, {
         method: codes ? 'POST' : 'GET', headers: { Authorization: `Bearer ${access}`, ...(codes ? { 'Content-Type': 'application/json' } : {}) },
@@ -16,13 +16,15 @@ export async function loadMoomooReadings(symbol: string, price: number, access: 
         throw new Error('unavailable');
       }
       return record(body['data']);
-    } catch { errors.push('unavailable'); return {}; }
+    } catch { if (!optional) errors.push('unavailable'); return {}; }
   }
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-  const [capital, stats, chain] = await Promise.all([
+  const [capital, stats, chain, pain] = await Promise.all([
     read(`US.${symbol}/capital-distribution`), read(`US.${symbol}/option-chain-statistic`),
     read(`US.${symbol}/option-chain?start=${today}&filter_standard=STANDARD`),
+    read(`US.${symbol}/option-max-pain?only_max_pain=true`, undefined, true),
   ]);
+  result.maxPain = nearestMaxPain(pain['chains']);
   result.capital = ([['Super-large', 'super'], ['Large', 'big'], ['Medium', 'mid'], ['Small', 'small']] as const).map(([label, key]) => {
     const incoming = numeric(capital[`capital_in_${key}`]), outgoing = numeric(capital[`capital_out_${key}`]);
     return { label, net: incoming !== null && outgoing !== null ? incoming - outgoing : null };
