@@ -4,6 +4,7 @@ import type { Bar } from "@/services/marketData";
 import type { EngineOutput, Settings } from "@/engine/bizTrendEngine";
 import { vwapSeries } from "@/engine/analysis";
 import { anchoredRange, latestCandleRange } from "@/lib/chartViewport";
+import { getMoomooLevels, subscribeMoomooLevels } from "@/lib/moomooLevels";
 
 export type ChartCommand = "in" | "out" | "fit" | "latest";
 
@@ -204,7 +205,7 @@ export function TradingChart({
     let lastDraw = 0;
 
     const draw = () => {
-      const { bars, engine, settings } = latest.current;
+      const { bars, engine, settings, viewKey } = latest.current;
       if (!ctx) return;
 
       const w = element.clientWidth;
@@ -244,6 +245,8 @@ export function TradingChart({
       const y = (price: number) => candles.priceToCoordinate(price);
 
       ctx.font = '9px "IBM Plex Mono"';
+      // When zoomed far out, drop text labels (zones, Fib, signal pills) so the chart stays readable.
+      const crowded = chart.timeScale().options().barSpacing < 3.5;
 
       // 1. Biz S/R Zones (stays visible even when zone origin is scrolled off the left edge)
       if (settings.zones) {
@@ -282,7 +285,7 @@ export function TradingChart({
           ctx.stroke();
 
           ctx.globalAlpha = 1;
-          if (!zone.retired) {
+          if (!zone.retired && !crowded) {
             ctx.fillStyle = c;
             ctx.fillText(
               `${zone.kind.toUpperCase()} ${zone.bottom.toFixed(2)} – ${zone.top.toFixed(2)}`,
@@ -384,7 +387,7 @@ export function TradingChart({
 
             ctx.globalAlpha = 0.85;
             ctx.fillStyle = gold;
-            ctx.fillText(`${fib.ratio.toFixed(3)}  ${fib.price.toFixed(2)}`, right + 7, py - 4);
+            if (!crowded) ctx.fillText(`${fib.ratio.toFixed(3)}  ${fib.price.toFixed(2)}`, right + 7, py - 4);
             ctx.globalAlpha = 1;
           }
         }
@@ -400,6 +403,13 @@ export function TradingChart({
           if (px === null || px <= 2 || px >= edge - 2 || py === null || py < 12 || py > h - 34) continue;
 
           const c = signal.color ?? (signal.kind === "up" ? up : signal.kind === "down" ? down : gold);
+          if (crowded) {
+            ctx.fillStyle = c;
+            ctx.beginPath();
+            ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+            continue;
+          }
           const tag = signal.pill ?? (signal.text.includes("▲") || signal.text.includes("▼"));
           const width = ctx.measureText(signal.text).width + 12;
           const above = signal.pos ? signal.pos === "above" : signal.text.includes("SELL");
@@ -417,6 +427,38 @@ export function TradingChart({
           ctx.fillStyle = c;
           ctx.fillText(signal.text, left + 6, top + 1);
         }
+      }
+
+      // 6. Moomoo option levels: thin dashed lines, label only at the right edge.
+      const levels = getMoomooLevels(viewKey.split(":")[1] ?? "");
+      if (levels) {
+        const rows: [string, number | null, string][] = [
+          ["PUT", levels.putFloor, up],
+          ["CALL", levels.callWall, down],
+          ["PAIN", levels.maxPain, "#c084fc"],
+        ];
+        ctx.lineWidth = 1;
+        for (const [name, price, lineColor] of rows) {
+          if (price === null) continue;
+          const py = y(price);
+          if (py === null || py < 0 || py > h - 28) continue;
+          ctx.strokeStyle = lineColor;
+          ctx.globalAlpha = 0.7;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(0, py);
+          ctx.lineTo(edge, py);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const label = `${name} ${price.toFixed(2)}`;
+          const width = ctx.measureText(label).width + 8;
+          ctx.globalAlpha = 0.9;
+          ctx.fillStyle = rgb("--background");
+          ctx.fillRect(edge - width - 2, py - 7, width, 13);
+          ctx.fillStyle = lineColor;
+          ctx.fillText(label, edge - width + 2, py + 3);
+        }
+        ctx.globalAlpha = 1;
       }
 
       ctx.restore();
@@ -475,6 +517,7 @@ export function TradingChart({
     };
     const visibilityEvent = () => queueDraw();
     chart.timeScale().subscribeVisibleLogicalRangeChange(queueDraw);
+    const unsubscribeLevels = subscribeMoomooLevels(() => queueDraw());
     element.addEventListener('pointerdown', downEvent);
     element.addEventListener('pointermove', moveEvent, { passive: true });
     element.addEventListener('pointerleave', hidePrice);
@@ -494,6 +537,7 @@ export function TradingChart({
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
+      unsubscribeLevels();
       intersection.disconnect();
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(queueDraw);
       element.removeEventListener('pointerdown', downEvent);
