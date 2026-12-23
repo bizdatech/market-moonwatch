@@ -95,6 +95,9 @@
 .favorites-bar { display: flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; }
 .favorites-bar .watchlist { flex-wrap: wrap; overflow: visible; gap: 6px; }
 .favorites-bar .pill { border: 1px solid var(--border); border-radius: 4px; align-items: center; }
+.favorites-bar .pill[draggable="true"] { cursor: grab; transition: opacity .15s, border-color .15s, box-shadow .15s; }
+.favorites-bar .pill.dragging { opacity: .45; cursor: grabbing; }
+.favorites-bar .pill.drag-over { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 .watchlist .favorite-remove { height: 30px; width: 24px; padding: 0; color: var(--muted-foreground); }
 .watchlist .favorite-remove:hover { color: var(--down); }
 .favorites-drawer { width: min(380px, 100%); overflow-y: auto; }
