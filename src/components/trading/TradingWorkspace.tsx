@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowDownToLine, ChartCandlestick, CircleHelp, Code2, Columns2, Expand, Layers3, LayoutDashboard, Minus, Plus, RefreshCw, Settings2, ShieldCheck, Star, X } from 'lucide-react';
 import type { IChartApi } from 'lightweight-charts';
 import { latestCandleRange } from '@/lib/chartViewport';
+import { useSessionTicker } from '@/lib/useSessionTicker';
 import { Button } from '@/components/ui/button';
 import { TradingChart } from '@/components/TradingChart';
 import { RiskDrawer } from '@/components/trading/RiskDrawer';
@@ -34,7 +35,7 @@ export function TradingWorkspace({ mode, initialSymbol }: { mode: AssetMode; ini
   const navigate = useNavigate();
   const defaults = mode === 'crypto' ? ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'] : DEFAULT_WATCHLIST.filter(s => !s.endsWith('USDT'));
   const watchStorage = mode === 'crypto' ? 'biz-trend-crypto-watchlist-v1' : WATCH_STORAGE;
-  const [ticker, setTicker] = useState(initialSymbol ?? (mode === 'crypto' ? 'BTCUSDT' : 'AXTI')); const [watchlist, setWatchlist] = useState<string[]>(defaults); const [meta, setMeta] = useState<Record<string, Meta>>({}); const [marketOpen, setMarketOpen] = useState<boolean | null>(null); const [timeframe, setTimeframe] = useState<Timeframe>('1D');
+  const [ticker, setTicker, selectionReady] = useSessionTicker(mode, initialSymbol); const [watchlist, setWatchlist] = useState<string[]>(defaults); const [meta, setMeta] = useState<Record<string, Meta>>({}); const [marketOpen, setMarketOpen] = useState<boolean | null>(null); const [timeframe, setTimeframe] = useState<Timeframe>('1D');
   const [settings, setSettings] = useState<Settings>(defaultSettings); const settingsRef = useRef(settings); const [keys, setKeys] = useState<ApiKeys>({ alpacaId: '', alpacaSecret: '', twelve: '' }); const keysRef = useRef(keys); useEffect(() => { const k = getApiKeys(); keysRef.current = k; setKeys(k); }, []);
   const [codeOpen, setCodeOpen] = useState(false);
   const [scan, setScan] = useState<ScanResult | null>(null); const [scanTick, setScanTick] = useState(0);
@@ -62,6 +63,7 @@ export function TradingWorkspace({ mode, initialSymbol }: { mode: AssetMode; ini
   const pinned = watchlist.includes(ticker);
   const togglePin = () => persistWatch(pinned ? watchlist.filter(s => s !== ticker) : [...watchlist, ticker]);
   const load = useCallback(async (quiet = false) => {
+    if (!selectionReady) return;
     if (quiet && mainBusy.current) return;
     mainBusy.current = true;
     controller.current?.abort(); const abort = new AbortController(); controller.current = abort;
@@ -69,7 +71,7 @@ export function TradingWorkspace({ mode, initialSymbol }: { mode: AssetMode; ini
     try { const result = await fetchHybrid(ticker, timeframe, { ...keysRef.current, twelve: keysRef.current.twelve || settingsRef.current.apiKey }, { force: true, signal: abort.signal, allowTwelve: !quiet, mode }); if (abort.signal.aborted) return; setLoaded({ key: `${mode}:${ticker}:${timeframe}`, result }); setNotice(result.notice ?? ''); setLastLoaded(new Date(result.loadedAt).toLocaleTimeString('en-GB', { hour12: false })); }
     catch (e) { if (!abort.signal.aborted) { setError(e instanceof Error ? e.message : 'Unable to load market data.'); } }
     finally { if (!abort.signal.aborted) { mainBusy.current = false; setLoading(false); } }
-  }, [ticker, timeframe, mode]);
+  }, [ticker, timeframe, mode, selectionReady]);
   useEffect(() => { void load(); setMtf({}); mtfRequest.current++; setMtfLoading(false); return () => controller.current?.abort(); }, [load]);
   const loadComparison = useCallback(async (quiet = false) => {
     if (!split || (quiet && comparisonBusy.current)) return;
@@ -85,7 +87,7 @@ export function TradingWorkspace({ mode, initialSymbol }: { mode: AssetMode; ini
   useEffect(() => startLiveRefresh(interval,
     () => { const s = liveState.current; return mainAutoRefreshAllowed(s.ticker, s.market.feed); },
     async () => { await liveState.current.load(true); }), [interval]);
-  useEffect(() => { const abort = new AbortController(); setScan(null); scanSymbol(ticker, getFullKeys(), settingsRef.current, { signal: abort.signal, force: scanTick > 0, mode }).then(r => { if (!abort.signal.aborted) setScan(r); }).catch(() => { /* badge stays empty */ }); return () => abort.abort(); }, [ticker, scanTick, getFullKeys, mode]);
+  useEffect(() => { if (!selectionReady) return; const abort = new AbortController(); setScan(null); scanSymbol(ticker, getFullKeys(), settingsRef.current, { signal: abort.signal, force: scanTick > 0, mode }).then(r => { if (!abort.signal.aborted) setScan(r); }).catch(() => { /* badge stays empty */ }); return () => abort.abort(); }, [ticker, scanTick, getFullKeys, mode, selectionReady]);
   const refresh = () => { statsForce.current = true; setScanTick(t => t + 1); return load(); };
   const chooseInterval = (value: LiveInterval) => { setLiveInterval(value); try { localStorage.setItem(LIVE_STORAGE, String(value)); } catch { setStorageError('Live interval could not be saved on this device.'); } };
   const canLive = mainAutoRefreshAllowed(ticker, market.feed);
