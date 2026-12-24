@@ -88,6 +88,6 @@ export function SignalWatchlist({ active, onSelect, getKeys, settings, mode = 's
         <Button variant="ghost" size="icon" className="h-5 w-5 sw-x" aria-label={`Remove ${s}`} title={`Remove ${s}`} onClick={() => persist(symbols.filter((x) => x !== s))}><X size={11} /></Button>
       </div>;
     })}</div>
-    <div className="sw-foot">Badge = Daily+4H up · 1h Smart Money In/Bottom Buy · VWAP held. Bottom Buy/Top Sell are known 5 bars late.</div>
+    <div className="sw-foot">Badge = Daily+4H up · 1h Smart Money In/Bottom Buy · VWAP held. Bottom Buy/Top Sell confirm after the selected candle count and are drawn on the earlier pivot candle. Existing scan rows update on watchlist refresh.</div>
   </aside>;
 }

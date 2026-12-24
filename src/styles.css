@@ -111,6 +111,9 @@
 .divider { width: 1px; height: 24px; background: var(--border); }
 .timeframes { display: flex; gap: 3px; padding: 3px; background: var(--chart); border: 1px solid var(--border); border-radius: 5px; }
 .timeframes button { height: 25px; padding: 0 9px; font: 11px var(--font-mono); }
+.pivot-controls { display: inline-flex; align-items: center; flex-shrink: 0; gap: 2px; padding: 3px; background: var(--chart); border: 1px solid var(--border); border-radius: 5px; }
+.pivot-controls > span { padding: 0 5px; color: var(--muted-foreground); font: 10px var(--font-mono); }
+.pivot-controls button { height: 28px; min-width: 28px; padding: 0 6px; font: 11px var(--font-mono); }
 .market-header { min-height: 87px; display: flex; align-items: center; justify-content: space-between; padding: 17px 24px; gap: 12px; }
 .market-price { font: 24px var(--font-mono); font-weight: 500; }
 .market-sub { font: 10px var(--font-mono); color: var(--muted-foreground); }
