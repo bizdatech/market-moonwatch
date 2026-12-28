@@ -1,12 +1,12 @@
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { ArrowLeft, ArrowUpRight, ChartCandlestick, Check, Minus, Pause, Play, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, ChartCandlestick, Check, Minus, Pause, Play, RefreshCw } from 'lucide-react';
 import { MarketModeSwitch } from '@/components/trading/MarketModeSwitch';
 import { MoomooReadings } from '@/components/trading/MoomooReadings';
 import { Button } from '@/components/ui/button';
 import { FLOW_SECTORS } from '@/lib/flowUniverse';
-import { buildSeries, breadth, direction, lastPct, leaders, nearestFlowPath, unlistedTags, pctFrom, priceChecks, sectorFlow, sectorStocks, windowSeries, type FlowPoint, type FlowSeries } from '@/lib/priceFlow';
+import { buildSeries, breadth, direction, lastPct, leaders, nearestFlowPath, unlistedTags, pctFrom, priceChecks, sectorFlow, windowSeries, type FlowPoint, type FlowSeries } from '@/lib/priceFlow';
 import { startLiveRefresh } from '@/lib/liveRefresh';
 import { fetchCryptoFlow, fetchFlowBoard, isUSMarketOpen } from '@/services/marketData';
 
@@ -72,26 +72,22 @@ export function PriceFlowBoard() {
 
   const view = useMemo(() => (win ? series.map(s => windowSeries(s, win)).filter((s): s is FlowSeries => s !== null) : series), [series, win]);
   const shown = useMemo(() => (sector ? view.filter(s => s.sector === sector) : view), [view, sector]);
-  const industryStocks = useMemo(() => (sector ? sectorStocks(view, sector) : []), [view, sector]);
   const sectors = useMemo(() => sectorFlow(view), [view]);
   const sessionSectors = useMemo(() => sectorFlow(series), [series]);
   const period = WINDOWS.find(w => w.sec === win) ?? WINDOWS[0];
   const sectorMax = Math.max(0.5, ...sectors.map(s => Math.abs(s.median)));
   const total = breadth(view);
   const lead = useMemo(() => leaders(shown, SLOTS), [shown]);
-  const cards = useMemo(() => [...lead.bulls, ...[...lead.bears].reverse()], [lead]);
-  const rowCount = sector ? Math.max(1, cards.length) : SLOTS * 2;
   const geo = useMemo<Geo>(() => {
     const start = Math.min(...shown.map(s => s.times[0] ?? Infinity)), end = Math.max(...shown.map(s => s.times[s.times.length - 1] ?? 0));
     return { start: Number.isFinite(start) ? start : 0, span: win || Math.max(6.5 * 3600, end - start), scale: Math.max(win ? 0.3 : 1, ...shown.map(s => Math.abs(lastPct(s)))) * 1.08 };
   }, [shown, win]);
   const slots = useMemo(() => {
     const m = new Map<string, number>();
-    if (sector) { cards.forEach((s, i) => m.set(s.symbol, i)); return m; }
     lead.bulls.forEach((s, i) => m.set(s.symbol, i)); lead.bears.forEach((s, i) => m.set(s.symbol, SLOTS * 2 - 1 - i));
     return m;
-  }, [lead, cards, sector]);
-  const slotY = (i: number) => ((i + 0.5) / rowCount) * H;
+  }, [lead]);
+  const slotY = (i: number) => ((i + 0.5) / (SLOTS * 2)) * H;
   const selected = shown.find(s => s.symbol === picked) ?? lead.bulls[0] ?? lead.bears[0] ?? shown[0];
   const full = series.find(s => s.symbol === selected?.symbol);
   const selectedSector = sessionSectors.find(s => s.sector === full?.sector);
@@ -121,6 +117,7 @@ export function PriceFlowBoard() {
     return nearestFlowPath(hitPaths.current, { x: e.clientX - r.left, y: e.clientY - r.top }, { x: r.width / W, y: r.height / H });
   };
   const sessionDay = series.length ? new Date(Math.max(...series.map(s => s.times[s.times.length - 1] ?? 0)) * 1000).toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short', day: 'numeric', month: 'short' }) : '';
+  const cards = [...lead.bulls, ...[...lead.bears].reverse()];
   const cryptoScale = Math.max(0.5, ...crypto.flatMap(s => s.pct.map(Math.abs))) * 1.1;
   const cryptoLead = crypto.length === 2 ? [...crypto].sort((a, b) => lastPct(b) - lastPct(a))[0] : undefined;
 
@@ -140,24 +137,16 @@ export function PriceFlowBoard() {
     {error && <p className="flow-error" role="status">{error}</p>}
 
     <div className="flow-grid">
-      <aside className="flow-sectors" aria-label={sector ? `${sector} stocks` : 'Industries'}>
-        {sector ? <>
-          <button type="button" className="flow-back" onClick={() => setSector(null)}><ArrowLeft size={13} />All industries</button>
-          <h3>{sector.toUpperCase()} · {industryStocks.length} STOCKS</h3>
-          <div className="flow-sector-list">
-            {industryStocks.map(s => { const p = lastPct(s), d = direction(p); return <button key={s.symbol} type="button" className={`flow-stock-row ${d} ${selected?.symbol === s.symbol ? 'active' : ''}`} aria-pressed={selected?.symbol === s.symbol} onPointerEnter={() => setHover(s.symbol)} onPointerLeave={() => setHover(null)} onClick={() => setPicked(s.symbol)}><span className="name">{s.symbol}</span><span className="price">${s.last.toFixed(2)}</span><span className="pct">{fmt(p)}</span></button>; })}
-          </div>
-        </> : <>
-          <h3>INDUSTRY FLOW</h3>
-          <div className="flow-sector-list">
-            <button type="button" className={`flow-sector ${sector === null ? 'active' : ''}`} aria-pressed={sector === null} onClick={() => setSector(null)}><span className="name">All industries</span><span className="pct">{view.length} stocks</span></button>
-            {sectors.map(s => <button key={s.sector} type="button" className={`flow-sector ${direction(s.median)} ${sector === s.sector ? 'active' : ''}`} aria-pressed={sector === s.sector} onClick={() => setSector(sector === s.sector ? null : s.sector)}>
-              <span className="name">{s.sector}</span><span className="pct">{fmt(s.median)}</span>
-              <span className="bar"><i style={{ width: `${Math.max(4, (Math.abs(s.median) / sectorMax) * 100)}%` }} /></span>
-              <span className="count">{s.up} up · {s.down} down</span>
-            </button>)}
-          </div>
-        </>}
+      <aside className="flow-sectors" aria-label="Industries">
+        <h3>INDUSTRY FLOW</h3>
+        <div className="flow-sector-list">
+          <button type="button" className={`flow-sector ${sector === null ? 'active' : ''}`} aria-pressed={sector === null} onClick={() => setSector(null)}><span className="name">All industries</span><span className="pct">{view.length} stocks</span></button>
+          {sectors.map(s => <button key={s.sector} type="button" className={`flow-sector ${direction(s.median)} ${sector === s.sector ? 'active' : ''}`} aria-pressed={sector === s.sector} onClick={() => setSector(sector === s.sector ? null : s.sector)}>
+            <span className="name">{s.sector}</span><span className="pct">{fmt(s.median)}</span>
+            <span className="bar"><i style={{ width: `${Math.max(4, (Math.abs(s.median) / sectorMax) * 100)}%` }} /></span>
+            <span className="count">{s.up} up · {s.down} down</span>
+          </button>)}
+        </div>
       </aside>
 
       <section className="flow-board" aria-label="Live flow map">
@@ -177,7 +166,7 @@ export function PriceFlowBoard() {
             <span className="flow-tag t0">{win ? period.tag : '09:30 ET'}</span><span className="flow-tag t1">{win ? 'LATEST' : '16:00 ET'}</span>
           </>}
         </div>
-        <div className="flow-cards" aria-label="Strongest movers" style={{ gridTemplateRows: `repeat(${rowCount}, minmax(0, 1fr))` }}>
+        <div className="flow-cards" aria-label="Strongest movers">
           {cards.map(s => { const p = lastPct(s), d = direction(p); return <button key={s.symbol} type="button" style={{ gridRow: (slots.get(s.symbol) ?? 0) + 1 }} className={`flow-card ${d} ${selected?.symbol === s.symbol ? 'sel' : ''}`} aria-pressed={selected?.symbol === s.symbol} onClick={() => setPicked(s.symbol)}><b>{s.symbol}</b><small>{SHORT_OF.get(s.sector) ?? ''}</small><span><em className="flow-card-price">${s.last.toFixed(2)}</em>{fmt(p)}</span></button>; })}
         </div>
       </section>

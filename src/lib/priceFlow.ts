@@ -51,11 +51,6 @@ export function sectorFlow(list: FlowSeries[]): SectorFlow[] {
     .sort((a, b) => b.median - a.median);
 }
 
-/** All stocks in one industry, sorted from strongest gainer to biggest loser (including flat stocks). */
-export function sectorStocks(list: FlowSeries[], sector: string): FlowSeries[] {
-  return list.filter((s) => s.sector === sector).sort((a, b) => lastPct(b) - lastPct(a));
-}
-
 /** Strongest risers and fallers. A stock must actually be outside the flat band to be named. */
 export function leaders(list: FlowSeries[], n: number) {
   const sorted = [...list].sort((a, b) => lastPct(b) - lastPct(a));
