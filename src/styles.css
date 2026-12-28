@@ -316,6 +316,7 @@
 .flow-grid { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 14px; padding: 0 24px; }
 .flow-sectors h3, .flow-crypto h3 { font: 700 10px var(--font-mono); letter-spacing: .12em; color: var(--muted-foreground); margin-bottom: 8px; }
 .flow-sector-list { display: flex; flex-direction: column; gap: 4px; }
+.flow-sector-item { min-width: 0; }
 .flow-sector { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; text-align: left; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: color-mix(in oklab, var(--chart) 80%, transparent); color: var(--foreground); transition: border-color .15s, background .15s; }
 .flow-sector:hover { border-color: color-mix(in oklab, var(--foreground) 35%, var(--border)); }
 .flow-sector.active { border-color: var(--primary); background: color-mix(in oklab, var(--primary) 10%, var(--chart)); }
@@ -326,6 +327,16 @@
 .flow-sector.bull .bar i { background: var(--trend-up); box-shadow: 0 0 8px var(--trend-up); }
 .flow-sector.bear .bar i { background: var(--trend-down); box-shadow: 0 0 8px var(--trend-down); }
 .flow-sector .count { grid-column: 1 / -1; font: 9px var(--font-mono); color: var(--muted-foreground); }
+.flow-sector-stocks { display: grid; gap: 2px; margin: 3px 0 5px; padding: 4px; border: 1px solid color-mix(in oklab, var(--primary) 28%, var(--border)); border-radius: 6px; background: color-mix(in oklab, var(--chart) 92%, var(--primary)); }
+.flow-sector-stock { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 5px; min-width: 0; padding: 4px 5px; border-radius: 4px; background: transparent; color: var(--foreground); text-align: left; font: 700 10px var(--font-mono); }
+.flow-sector-stock:hover, .flow-sector-stock.sel { background: color-mix(in oklab, var(--primary) 12%, transparent); }
+.flow-sector-stock.sel { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 45%, transparent); }
+.flow-sector-stock .sym { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.flow-sector-stock .price { color: var(--muted-foreground); font-weight: 500; white-space: nowrap; }
+.flow-sector-stock .move { font-weight: 800; white-space: nowrap; }
+.flow-sector-stock.bull .move { color: var(--trend-up); }
+.flow-sector-stock.bear .move { color: var(--trend-down); }
+.flow-sector-stock.flat .move { color: var(--muted-foreground); }
 .flow-board { display: grid; grid-template-columns: minmax(0, 1fr) 190px; height: 620px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: linear-gradient(180deg, color-mix(in oklab, var(--trend-up) 6%, var(--chart)), var(--chart) 46%, var(--chart) 54%, color-mix(in oklab, var(--trend-down) 6%, var(--chart))); box-shadow: var(--panel-shadow); }
 .flow-map { position: relative; min-width: 0; }
 .flow-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -387,7 +398,10 @@
   .flow-top, .flow-grid, .flow-bottom { padding-left: 12px; padding-right: 12px; } .flow-foot { padding: 4px 12px 20px; }
   .flow-tag.t0, .flow-tag.zero { display: none; }
   .flow-pulse { margin-left: 0; } .flow-grid, .flow-bottom { grid-template-columns: minmax(0, 1fr); }
-  .flow-sector-list { flex-direction: row; overflow-x: auto; padding-bottom: 6px; } .flow-sector { flex: 0 0 150px; }
+  .flow-sector-list { flex-direction: row; align-items: flex-start; overflow-x: auto; padding-bottom: 6px; } .flow-sector { flex: 0 0 150px; }
+  .flow-sector-item { flex: 0 0 150px; }
+  .flow-sector-stocks { max-height: 300px; overflow-y: auto; }
+  .flow-sector-stock { gap: 4px; padding: 4px; font-size: 9px; }
   .flow-board { grid-template-columns: minmax(0, 1fr) 112px; height: 470px; } .flow-card small { display: none; } .flow-card { grid-template-columns: auto 1fr; padding: 0 6px; } .flow-card span { text-align: right; font-size: 10px; }
   .flow-detail dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .flow-detail ul { grid-template-columns: minmax(0, 1fr); } .flow-detail .head { flex-wrap: wrap; }
 }

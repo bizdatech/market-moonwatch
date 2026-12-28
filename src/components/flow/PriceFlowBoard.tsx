@@ -73,6 +73,12 @@ export function PriceFlowBoard() {
   const view = useMemo(() => (win ? series.map(s => windowSeries(s, win)).filter((s): s is FlowSeries => s !== null) : series), [series, win]);
   const shown = useMemo(() => (sector ? view.filter(s => s.sector === sector) : view), [view, sector]);
   const sectors = useMemo(() => sectorFlow(view), [view]);
+  const stocksBySector = useMemo(() => {
+    const grouped = new Map<string, FlowSeries[]>();
+    for (const s of view) grouped.set(s.sector, [...(grouped.get(s.sector) ?? []), s]);
+    for (const [name, stocks] of grouped) grouped.set(name, stocks.sort((a, b) => lastPct(b) - lastPct(a)));
+    return grouped;
+  }, [view]);
   const sessionSectors = useMemo(() => sectorFlow(series), [series]);
   const period = WINDOWS.find(w => w.sec === win) ?? WINDOWS[0];
   const sectorMax = Math.max(0.5, ...sectors.map(s => Math.abs(s.median)));
@@ -82,12 +88,18 @@ export function PriceFlowBoard() {
     const start = Math.min(...shown.map(s => s.times[0] ?? Infinity)), end = Math.max(...shown.map(s => s.times[s.times.length - 1] ?? 0));
     return { start: Number.isFinite(start) ? start : 0, span: win || Math.max(6.5 * 3600, end - start), scale: Math.max(win ? 0.3 : 1, ...shown.map(s => Math.abs(lastPct(s)))) * 1.08 };
   }, [shown, win]);
+  const cards = useMemo(() => [...lead.bulls, ...[...lead.bears].reverse()], [lead]);
+  const compactCards = sector !== null;
+  const cardRows = compactCards ? cards.length : SLOTS * 2;
   const slots = useMemo(() => {
     const m = new Map<string, number>();
-    lead.bulls.forEach((s, i) => m.set(s.symbol, i)); lead.bears.forEach((s, i) => m.set(s.symbol, SLOTS * 2 - 1 - i));
+    if (compactCards) cards.forEach((s, i) => m.set(s.symbol, i));
+    else {
+      lead.bulls.forEach((s, i) => m.set(s.symbol, i)); lead.bears.forEach((s, i) => m.set(s.symbol, SLOTS * 2 - 1 - i));
+    }
     return m;
-  }, [lead]);
-  const slotY = (i: number) => ((i + 0.5) / (SLOTS * 2)) * H;
+  }, [cards, compactCards, lead]);
+  const slotY = (i: number) => ((i + 0.5) / Math.max(1, cardRows)) * H;
   const selected = shown.find(s => s.symbol === picked) ?? lead.bulls[0] ?? lead.bears[0] ?? shown[0];
   const full = series.find(s => s.symbol === selected?.symbol);
   const selectedSector = sessionSectors.find(s => s.sector === full?.sector);
@@ -117,7 +129,6 @@ export function PriceFlowBoard() {
     return nearestFlowPath(hitPaths.current, { x: e.clientX - r.left, y: e.clientY - r.top }, { x: r.width / W, y: r.height / H });
   };
   const sessionDay = series.length ? new Date(Math.max(...series.map(s => s.times[s.times.length - 1] ?? 0)) * 1000).toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short', day: 'numeric', month: 'short' }) : '';
-  const cards = [...lead.bulls, ...[...lead.bears].reverse()];
   const cryptoScale = Math.max(0.5, ...crypto.flatMap(s => s.pct.map(Math.abs))) * 1.1;
   const cryptoLead = crypto.length === 2 ? [...crypto].sort((a, b) => lastPct(b) - lastPct(a))[0] : undefined;
 
@@ -141,11 +152,25 @@ export function PriceFlowBoard() {
         <h3>INDUSTRY FLOW</h3>
         <div className="flow-sector-list">
           <button type="button" className={`flow-sector ${sector === null ? 'active' : ''}`} aria-pressed={sector === null} onClick={() => setSector(null)}><span className="name">All industries</span><span className="pct">{view.length} stocks</span></button>
-          {sectors.map(s => <button key={s.sector} type="button" className={`flow-sector ${direction(s.median)} ${sector === s.sector ? 'active' : ''}`} aria-pressed={sector === s.sector} onClick={() => setSector(sector === s.sector ? null : s.sector)}>
-            <span className="name">{s.sector}</span><span className="pct">{fmt(s.median)}</span>
-            <span className="bar"><i style={{ width: `${Math.max(4, (Math.abs(s.median) / sectorMax) * 100)}%` }} /></span>
-            <span className="count">{s.up} up · {s.down} down</span>
-          </button>)}
+          {sectors.map(s => {
+            const open = sector === s.sector;
+            const panelId = `flow-sector-stocks-${s.sector.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
+            return <div key={s.sector} className={`flow-sector-item ${open ? 'open' : ''}`}>
+              <button id={`${panelId}-button`} type="button" className={`flow-sector ${direction(s.median)} ${open ? 'active' : ''}`} aria-pressed={open} aria-expanded={open} aria-controls={panelId} onClick={() => setSector(open ? null : s.sector)}>
+                <span className="name">{s.sector}</span><span className="pct">{fmt(s.median)}</span>
+                <span className="bar"><i style={{ width: `${Math.max(4, (Math.abs(s.median) / sectorMax) * 100)}%` }} /></span>
+                <span className="count">{s.up} up · {s.down} down</span>
+              </button>
+              {open && <div id={panelId} className="flow-sector-stocks" role="region" aria-label={`${s.sector} stocks`} aria-labelledby={`${panelId}-button`}>
+                {(stocksBySector.get(s.sector) ?? []).map(stock => {
+                  const p = lastPct(stock);
+                  return <button key={stock.symbol} type="button" className={`flow-sector-stock ${direction(p)} ${selected?.symbol === stock.symbol ? 'sel' : ''}`} aria-pressed={selected?.symbol === stock.symbol} onClick={() => setPicked(stock.symbol)}>
+                    <span className="sym">{stock.symbol}</span><span className="price">${stock.last.toFixed(2)}</span><span className="move">{fmt(p)}</span>
+                  </button>;
+                })}
+              </div>}
+            </div>;
+          })}
         </div>
       </aside>
 
@@ -166,7 +191,7 @@ export function PriceFlowBoard() {
             <span className="flow-tag t0">{win ? period.tag : '09:30 ET'}</span><span className="flow-tag t1">{win ? 'LATEST' : '16:00 ET'}</span>
           </>}
         </div>
-        <div className="flow-cards" aria-label="Strongest movers">
+        <div className="flow-cards" aria-label="Strongest movers" style={{ gridTemplateRows: `repeat(${Math.max(1, cardRows)}, minmax(0, 1fr))` }}>
           {cards.map(s => { const p = lastPct(s), d = direction(p); return <button key={s.symbol} type="button" style={{ gridRow: (slots.get(s.symbol) ?? 0) + 1 }} className={`flow-card ${d} ${selected?.symbol === s.symbol ? 'sel' : ''}`} aria-pressed={selected?.symbol === s.symbol} onClick={() => setPicked(s.symbol)}><b>{s.symbol}</b><small>{SHORT_OF.get(s.sector) ?? ''}</small><span><em className="flow-card-price">${s.last.toFixed(2)}</em>{fmt(p)}</span></button>; })}
         </div>
       </section>
