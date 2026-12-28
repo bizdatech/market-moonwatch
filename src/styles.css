@@ -307,8 +307,8 @@
 .flow-title { font: 800 18px var(--font-sans); letter-spacing: .06em; }
 .flow-sub { color: var(--muted-foreground); font-size: 12px; }
 .flow-pulse { display: flex; gap: 14px; font: 700 12px var(--font-mono); color: var(--muted-foreground); margin-left: auto; }
-.flow-pulse .up, .flow-sector.bull .pct, .flow-card.bull span, .flow-detail.bull .move { color: var(--trend-up); }
-.flow-pulse .down, .flow-sector.bear .pct, .flow-card.bear span, .flow-detail.bear .move { color: var(--trend-down); }
+.flow-pulse .up, .flow-sector.bull .pct, .flow-stock-row.bull .pct, .flow-card.bull span, .flow-detail.bull .move { color: var(--trend-up); }
+.flow-pulse .down, .flow-sector.bear .pct, .flow-stock-row.bear .pct, .flow-card.bear span, .flow-detail.bear .move { color: var(--trend-down); }
 .flow-actions { display: flex; align-items: center; gap: 6px; }
 .flow-live { font: 700 10px var(--font-mono); letter-spacing: .08em; color: var(--muted-foreground); padding: 4px 8px; border: 1px solid var(--border); border-radius: 999px; }
 .flow-live.on { color: var(--trend-up); border-color: color-mix(in oklab, var(--trend-up) 50%, var(--border)); animation: flow-pulse 2s ease-in-out infinite; }
@@ -326,6 +326,14 @@
 .flow-sector.bull .bar i { background: var(--trend-up); box-shadow: 0 0 8px var(--trend-up); }
 .flow-sector.bear .bar i { background: var(--trend-down); box-shadow: 0 0 8px var(--trend-down); }
 .flow-sector .count { grid-column: 1 / -1; font: 9px var(--font-mono); color: var(--muted-foreground); }
+.flow-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 6px; background: color-mix(in oklab, var(--chart) 80%, transparent); color: var(--foreground); font: 700 11px var(--font-mono); transition: border-color .15s, background .15s; }
+.flow-back:hover { border-color: var(--primary); background: color-mix(in oklab, var(--primary) 10%, var(--chart)); }
+.flow-stock-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; text-align: left; padding: 8px 9px; border: 1px solid var(--border); border-radius: 6px; background: color-mix(in oklab, var(--chart) 80%, transparent); color: var(--foreground); transition: border-color .15s, background .15s; }
+.flow-stock-row:hover { border-color: color-mix(in oklab, var(--foreground) 35%, var(--border)); }
+.flow-stock-row.active { border-color: var(--primary); background: color-mix(in oklab, var(--primary) 10%, var(--chart)); }
+.flow-stock-row .name { font: 800 11px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.flow-stock-row .price { font: 600 11px var(--font-mono); color: var(--foreground); }
+.flow-stock-row .pct { font: 700 11px var(--font-mono); color: var(--muted-foreground); min-width: 54px; text-align: right; }
 .flow-board { display: grid; grid-template-columns: minmax(0, 1fr) 190px; height: 620px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: linear-gradient(180deg, color-mix(in oklab, var(--trend-up) 6%, var(--chart)), var(--chart) 46%, var(--chart) 54%, color-mix(in oklab, var(--trend-down) 6%, var(--chart))); box-shadow: var(--panel-shadow); }
 .flow-map { position: relative; min-width: 0; }
 .flow-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -388,6 +396,7 @@
   .flow-tag.t0, .flow-tag.zero { display: none; }
   .flow-pulse { margin-left: 0; } .flow-grid, .flow-bottom { grid-template-columns: minmax(0, 1fr); }
   .flow-sector-list { flex-direction: row; overflow-x: auto; padding-bottom: 6px; } .flow-sector { flex: 0 0 150px; }
+  .flow-stock-row { flex: 0 0 172px; }
   .flow-board { grid-template-columns: minmax(0, 1fr) 112px; height: 470px; } .flow-card small { display: none; } .flow-card { grid-template-columns: auto 1fr; padding: 0 6px; } .flow-card span { text-align: right; font-size: 10px; }
   .flow-detail dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .flow-detail ul { grid-template-columns: minmax(0, 1fr); } .flow-detail .head { flex-wrap: wrap; }
 }

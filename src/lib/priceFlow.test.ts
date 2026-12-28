@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSeries, breadth, direction, leaders, nearestFlowPath, unlistedTags, priceChecks, sectorFlow, windowSeries, FLAT_BAND, type FlowSeries } from "./priceFlow";
+import { buildSeries, breadth, direction, leaders, nearestFlowPath, unlistedTags, priceChecks, sectorFlow, sectorStocks, windowSeries, FLAT_BAND, type FlowSeries } from "./priceFlow";
 
 const mk = (symbol: string, sector: string, closes: (number | null)[], prev = 100): FlowSeries => {
   const s = buildSeries(symbol, sector, prev, closes.map((_, i) => 1000 + i * 1800), closes);
@@ -38,6 +38,10 @@ describe("price flow", () => {
     const rows = sectorFlow([mk("A", "Energy", [100, 120]), mk("B", "Energy", [100, 99]), mk("C", "Energy", [100, 99]), mk("D", "Tech", [100, 101]), mk("E", "Tech", [100, 102])]);
     expect(rows.map((r) => r.sector)).toEqual(["Tech", "Energy"]);
     expect(rows[1]?.median).toBeCloseTo(-1);
+  });
+  it("lists all stocks in a selected industry from top gainer to biggest loser, including flat stocks", () => {
+    const rows = [mk("FLAT", "Semis", [100, 100.05]), mk("DOWN", "Semis", [100, 98]), mk("UP", "Semis", [100, 103]), mk("OTHER", "Energy", [100, 110])];
+    expect(sectorStocks(rows, "Semis").map((s) => s.symbol)).toEqual(["UP", "FLAT", "DOWN"]);
   });
   it("names only real movers as leaders, strongest first", () => {
     const { bulls, bears } = leaders([mk("A", "X", [100, 103]), mk("B", "X", [100, 101]), mk("C", "X", [100, 100.05]), mk("D", "X", [100, 96]), mk("E", "X", [100, 99])], 2);
