@@ -1,6 +1,4 @@
 # Price Flow board
-- [x] Expandable industry accordions: sorted stock price/% lists including flat stocks, selectable rows, and compact filtered mover cards; desktop/phone verified with controlled data.
-- [x] Option A: unlisted price/% tags, eight-and-eight movers, smooth full-width selection and animated navigation; desktop/phone verified with controlled data.
 - [x] Stage 1: FLOW tab with animated US industry price paths, mover cards, stock detail, BTC/ETH strip (Yahoo + Binance).
 - [x] Stage 2: 144 stocks (12 per industry), name tags on highlighted paths, pick any line by pointing at it, Today / Last hour / Last 15 min windows.
 - [x] Stage 3: dollar prices on mover cards/lines and on-demand Moomoo capital distribution, option volumes, and nearest-expiry OI concentrations in Flow detail and Signal Win Rate.
