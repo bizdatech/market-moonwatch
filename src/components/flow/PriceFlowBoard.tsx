@@ -111,7 +111,7 @@ export function PriceFlowBoard() {
     return tags.map(s => {
       const group = tags.filter(t => direction(lastPct(t)) === direction(lastPct(s)));
       const i = group.indexOf(s);
-      return { s, x: X1 - 175, y: direction(lastPct(s)) === 'bull' ? 38 + i * 30 : H - 38 - (group.length - 1 - i) * 30 };
+      return { s, x: X1 + 14, y: direction(lastPct(s)) === 'bull' ? 38 + i * 30 : H - 38 - (group.length - 1 - i) * 30 };
     });
   }, [shown]);
   useEffect(() => {
@@ -162,7 +162,8 @@ export function PriceFlowBoard() {
                 <span className="count">{s.up} up · {s.down} down</span>
               </button>
               {open && <div id={panelId} className="flow-sector-stocks" role="region" aria-label={`${s.sector} stocks`} aria-labelledby={`${panelId}-button`}>
-                {(stocksBySector.get(s.sector) ?? []).map(stock => {
+                {(stocksBySector.get(s.sector) ?? []).every(stock => slots.has(stock.symbol)) && <p className="flow-sector-none">All movers are on the right bar</p>}
+                {(stocksBySector.get(s.sector) ?? []).filter(stock => !slots.has(stock.symbol)).map(stock => {
                   const p = lastPct(stock);
                   return <button key={stock.symbol} type="button" className={`flow-sector-stock ${direction(p)} ${selected?.symbol === stock.symbol ? 'sel' : ''}`} aria-pressed={selected?.symbol === stock.symbol} onClick={() => setPicked(stock.symbol)}>
                     <span className="sym">{stock.symbol}</span><span className="price">${stock.last.toFixed(2)}</span><span className="move">{fmt(p)}</span>
@@ -187,7 +188,7 @@ export function PriceFlowBoard() {
               })}</g>
             </svg>
             {labels.map(({ s, x, y }) => <button type="button" aria-label={`Select ${s.symbol}`} onClick={() => setPicked(s.symbol)} key={s.symbol} className={`flow-name ${direction(lastPct(s))} ${focus(s.symbol) ? 'sel' : ''}`} style={{ left: `${(x / W) * 100}%`, top: `${(y / H) * 100}%` }}><i />{s.symbol} <em>${s.last.toFixed(2)}</em><em>{fmt(lastPct(s))}</em></button>)}
-            <span className="flow-tag bull">BULLISH · +{geo.scale.toFixed(geo.scale < 1 ? 2 : 1)}%</span><span className="flow-tag bear">BEARISH · −{geo.scale.toFixed(geo.scale < 1 ? 2 : 1)}%</span><span className="flow-tag zero">0% · {period.tag}</span>
+            <span className="flow-tag bull">BULLISH · +{geo.scale.toFixed(geo.scale < 1 ? 2 : 1)}%</span><span className="flow-tag bear">BEARISH · −{geo.scale.toFixed(geo.scale < 1 ? 2 : 1)}%</span>
             <span className="flow-tag t0">{win ? period.tag : '09:30 ET'}</span><span className="flow-tag t1">{win ? 'LATEST' : '16:00 ET'}</span>
           </>}
         </div>
