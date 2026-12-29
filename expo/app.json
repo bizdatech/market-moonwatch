@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Remix of Indicator BizTrend",
+    "name": "BizTrend",
     "slug": "p798a197fbf914a5283377f625c82105e",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -27,7 +27,11 @@
       "expo-font"
     ],
     "android": {
-      "package": "app.indicatorbiztrend.wgjjbx"
+      "package": "app.indicatorbiztrend.wgjjbx",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#0B0D11"
+      }
     }
   }
 }

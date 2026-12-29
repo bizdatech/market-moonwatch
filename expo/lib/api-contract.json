@@ -1,0 +1,593 @@
+{
+  "apiVersion": 1,
+  "unknownEnumValue": "__unknown__",
+  "operations": [
+    {
+      "name": "getCandles",
+      "method": "GET",
+      "path": "/api/public/candles",
+      "file": "src/routes/api/public/candles.ts",
+      "public": true,
+      "input": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "stocks",
+              "crypto"
+            ]
+          },
+          "tf": {
+            "type": "string",
+            "enum": [
+              "15m",
+              "1h",
+              "4h",
+              "1d"
+            ]
+          },
+          "pivLen": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 5
+          }
+        },
+        "required": [
+          "symbol",
+          "mode",
+          "tf"
+        ]
+      },
+      "output": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "symbol": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "stocks",
+              "crypto"
+            ]
+          },
+          "tf": {
+            "type": "string",
+            "enum": [
+              "15m",
+              "1h",
+              "4h",
+              "1d"
+            ]
+          },
+          "pivLen": {
+            "type": "number"
+          },
+          "feed": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "change": {
+            "type": "number"
+          },
+          "trend": {
+            "type": "string",
+            "enum": [
+              "UPTREND",
+              "DOWNTREND"
+            ]
+          },
+          "buyLevel": {
+            "type": "number"
+          },
+          "sellLevel": {
+            "type": "number"
+          },
+          "midLast": {
+            "type": "number"
+          },
+          "vwapLast": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bars": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "number"
+                },
+                "open": {
+                  "type": "number"
+                },
+                "high": {
+                  "type": "number"
+                },
+                "low": {
+                  "type": "number"
+                },
+                "close": {
+                  "type": "number"
+                },
+                "volume": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "time",
+                "open",
+                "high",
+                "low",
+                "close",
+                "volume"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "mid": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "number"
+                },
+                "value": {
+                  "type": "number"
+                },
+                "rising": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "time",
+                "value",
+                "rising"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "upper": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "number"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "time",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "lower": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "number"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "time",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "vwap": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "number"
+                },
+                "value": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "time",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "signals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "time": {
+                  "type": "number"
+                },
+                "price": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "up",
+                    "down",
+                    "gold"
+                  ]
+                },
+                "pos": {
+                  "type": "string",
+                  "enum": [
+                    "above",
+                    "below"
+                  ]
+                }
+              },
+              "required": [
+                "time",
+                "price",
+                "text",
+                "kind",
+                "pos"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "stats": {
+            "type": "object",
+            "properties": {
+              "buy": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number"
+                  },
+                  "wins": {
+                    "type": "number"
+                  },
+                  "losses": {
+                    "type": "number"
+                  },
+                  "open": {
+                    "type": "number"
+                  },
+                  "winRate": {
+                    "type": "number"
+                  },
+                  "avgMove": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "total",
+                  "wins",
+                  "losses",
+                  "open",
+                  "winRate",
+                  "avgMove"
+                ],
+                "additionalProperties": false
+              },
+              "buyDiv": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number"
+                  },
+                  "wins": {
+                    "type": "number"
+                  },
+                  "losses": {
+                    "type": "number"
+                  },
+                  "open": {
+                    "type": "number"
+                  },
+                  "winRate": {
+                    "type": "number"
+                  },
+                  "avgMove": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "total",
+                  "wins",
+                  "losses",
+                  "open",
+                  "winRate",
+                  "avgMove"
+                ],
+                "additionalProperties": false
+              },
+              "sell": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "number"
+                  },
+                  "wins": {
+                    "type": "number"
+                  },
+                  "losses": {
+                    "type": "number"
+                  },
+                  "open": {
+                    "type": "number"
+                  },
+                  "winRate": {
+                    "type": "number"
+                  },
+                  "avgMove": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "total",
+                  "wins",
+                  "losses",
+                  "open",
+                  "winRate",
+                  "avgMove"
+                ],
+                "additionalProperties": false
+              },
+              "target": {
+                "type": "number"
+              },
+              "lookahead": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "buy",
+              "buyDiv",
+              "sell",
+              "target",
+              "lookahead"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "symbol",
+          "mode",
+          "tf",
+          "pivLen",
+          "feed",
+          "price",
+          "change",
+          "trend",
+          "buyLevel",
+          "sellLevel",
+          "midLast",
+          "vwapLast",
+          "bars",
+          "mid",
+          "upper",
+          "lower",
+          "vwap",
+          "signals",
+          "stats"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "getPriceFlow",
+      "method": "GET",
+      "path": "/api/public/flow",
+      "file": "src/routes/api/public/flow.ts",
+      "public": true,
+      "input": null,
+      "output": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "s": {
+                  "type": "string"
+                },
+                "sector": {
+                  "type": "string"
+                },
+                "prev": {
+                  "type": "number"
+                },
+                "t": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "c": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "s",
+                "sector",
+                "prev",
+                "t",
+                "c"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "crypto": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "symbol": {
+                  "type": "string"
+                },
+                "price": {
+                  "type": "number"
+                },
+                "pct": {
+                  "type": "number"
+                },
+                "spark": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "required": [
+                "symbol",
+                "price",
+                "pct",
+                "spark"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "at",
+          "rows",
+          "crypto"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "getWatchlistQuotes",
+      "method": "GET",
+      "path": "/api/public/quotes",
+      "file": "src/routes/api/public/quotes.ts",
+      "public": true,
+      "input": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "stocks",
+              "crypto"
+            ]
+          },
+          "symbols": {
+            "minItems": 1,
+            "maxItems": 24,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20
+            }
+          }
+        },
+        "required": [
+          "mode",
+          "symbols"
+        ]
+      },
+      "output": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "number"
+          },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "symbol": {
+                  "type": "string"
+                },
+                "price": {
+                  "type": "number"
+                },
+                "pct": {
+                  "type": "number"
+                },
+                "spark": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "required": [
+                "symbol",
+                "price",
+                "pct",
+                "spark"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "at",
+          "quotes"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "sources": {
+    "expo/lib/lovable-api-version.ts": "sha256:bbc28bb4d07a1e7199dd69f190bbfaac8cdd318c897aebaf1647153f5536ce16",
+    "src/engine/bizTrendEngine.ts": "sha256:2f13dfe781b01496ac46d3beb8f5ad84f09f90a96fa46091ab45157eecf92591",
+    "src/engine/signalStats.ts": "sha256:587968455b25388e9f8793b8326a7d02549d0f7515ee651249a6c11fd959000f",
+    "src/lib/api-auth.server.ts": "sha256:d021271dc0a50f3a082f494753c2dd8256bb6a0cfd2b501dc6c5830a55d4ea14",
+    "src/lib/api-route.ts": "sha256:329612f84a59df70d8ffd91640bb35d99fb8adaab52d1a785ce5b2f804d4ad9c",
+    "src/lib/flowUniverse.ts": "sha256:2b17c90849b5cc2e4471ac1cb07df85bca774114554c1f92e004aaec95d0f837",
+    "src/lib/supabase-auth-api.server.ts": "sha256:e5079ec3470cd601a28a95d44962450de1f827226dcc7dee012e4615877025ed",
+    "src/routes/api/public/candles.ts": "sha256:6976695a100847136505bd70757f8dd6230ec4f529288b54493afa781bbd1f05",
+    "src/routes/api/public/flow.ts": "sha256:a4eee9522013cf877f723185e98b57ac89c93925f3b4c7ddbb19ba98c2799d62",
+    "src/routes/api/public/quotes.ts": "sha256:9a21e98ef177637fe1c446b59c426ea39d68be99eaa60ab45aa02e7c2150df27",
+    "src/routes/api/public/version.ts": "sha256:a0e9680baf0700f6716d068920d21c470034b70aa4461ab38f1d02f25bf5c49b"
+  }
+}
