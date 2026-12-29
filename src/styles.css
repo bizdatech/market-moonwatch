@@ -338,7 +338,7 @@
 .flow-leaders .bull, .flow-crypto .btc { --flow: var(--trend-up); }
 .flow-leaders .bear { --flow: var(--trend-down); } .flow-leaders .flat { --flow: var(--foreground); }
 .flow-map { cursor: crosshair; touch-action: pan-y; }
-.flow-name { position: absolute; z-index: 1; display: inline-flex; align-items: center; gap: 4px; transform: translate(-3px, -50%); padding: 1px 5px 1px 0; border-radius: 999px; font: 800 9px var(--font-mono); letter-spacing: .04em; color: var(--foreground); background: color-mix(in oklab, var(--chart) 78%, transparent); pointer-events: none; white-space: nowrap; transition: top .5s ease, left .5s ease; }
+.flow-name { position: absolute; z-index: 1; display: inline-flex; align-items: center; gap: 4px; transform: translate(-3px, -50%); padding: 1px 5px 1px 0; border-radius: 999px; font: 800 9px var(--font-mono); letter-spacing: .04em; color: var(--foreground); background: color-mix(in oklab, var(--chart) 78%, transparent); pointer-events: auto; cursor: pointer; white-space: nowrap; transition: top .5s ease, left .5s ease; }
 .flow-name.bull { --flow: var(--trend-up); } .flow-name.bear { --flow: var(--trend-down); } .flow-name.flat { --flow: var(--foreground); }
 .flow-name i { width: 6px; height: 6px; border-radius: 50%; background: var(--flow); box-shadow: 0 0 8px 2px var(--flow); animation: flow-dot 1.8s ease-in-out infinite; }
 .flow-name em { font-style: normal; color: var(--flow); }
@@ -359,8 +359,10 @@
 .flow-tag.bull { top: 8px; left: 10px; color: var(--trend-up); } .flow-tag.bear { bottom: 8px; left: 10px; color: var(--trend-down); }
 .flow-tag.zero { top: calc(50% - 5px); left: 67%; } .flow-tag.t0 { bottom: 8px; left: 22%; } .flow-tag.t1 { bottom: 8px; left: 58%; }
 .flow-empty { display: grid; place-items: center; height: 100%; min-height: 80px; color: var(--muted-foreground); }
-.flow-cards { display: grid; grid-template-rows: repeat(14, minmax(0, 1fr)); gap: 3px; padding: 4px 6px 4px 0; }
+.flow-cards { display: grid; grid-template-rows: repeat(16, minmax(0, 1fr)); gap: 3px; padding: 4px 6px 4px 0; }
 .flow-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 0 9px; border: 1px solid var(--border); border-radius: 6px; color: var(--foreground); text-align: left; background: var(--chart); transition: transform .15s, box-shadow .15s, border-color .15s; }
+.flow-cards { min-width: 0; }
+.flow-card { min-width: 0; }
 .flow-card b { font: 800 12px var(--font-mono); } .flow-card small { font: 9px var(--font-mono); color: var(--muted-foreground); overflow: hidden; } .flow-card span { font: 700 11px var(--font-mono); }
 .flow-card.bull { border-color: color-mix(in oklab, var(--trend-up) 40%, var(--border)); background: linear-gradient(90deg, color-mix(in oklab, var(--trend-up) 22%, var(--chart)), var(--chart)); }
 .flow-card.bear { border-color: color-mix(in oklab, var(--trend-down) 40%, var(--border)); background: linear-gradient(90deg, color-mix(in oklab, var(--trend-down) 22%, var(--chart)), var(--chart)); }
@@ -404,3 +406,11 @@
 .moomoo-readings.compact dl > div { flex-direction: column; gap: 2px; }
 .moomoo-readings.compact dd { text-align: left; }
 .moomoo-readings.compact p { max-height: 48px; overflow: auto; }
+
+/* One capsule slides between the three equal-width market links. */
+.market-nav { position: relative; gap: 0; }
+.market-nav a { position: relative; z-index: 1; width: 66px; text-align: center; padding-inline: 0; }
+.market-nav a.active { background: transparent; border-color: transparent; box-shadow: none; }
+.market-nav-capsule { position: absolute; top: 2px; bottom: 2px; width: calc((100% - 4px) / 3); border: 1px solid color-mix(in oklab, var(--primary) 55%, var(--border)); border-radius: 999px; background: oklch(0.2 0.015 264); box-shadow: 0 0 12px color-mix(in oklab, var(--primary) 22%, transparent); pointer-events: none; }
+@media (max-width: 900px) { .flow-name { font-size: 8px; gap: 2px; } .flow-name.sel { font-size: 9px; } }
+@media (max-width: 600px) { .market-nav a { width: 52px; font-size: 9px; } }

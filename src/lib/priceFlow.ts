@@ -60,6 +60,32 @@ export function leaders(list: FlowSeries[], n: number) {
   };
 }
 
+/** Tags are reserved for stocks not already shown in the right-hand mover cards. */
+export function unlistedTags(list: FlowSeries[], count: number) {
+  const top = leaders(list, count);
+  const listed = new Set([...top.bulls, ...top.bears].map(s => s.symbol));
+  const rest = list.filter(s => !listed.has(s.symbol));
+  const next = leaders(rest, count);
+  return [...next.bulls, ...next.bears];
+}
+
+export type FlowPoint = { x: number; y: number };
+/** Pixel-distance to actual sampled curves, including the tunnel and fan-out. */
+export function nearestFlowPath(paths: Map<string, FlowPoint[]>, pointer: FlowPoint, scale: FlowPoint, radius = 14) {
+  let best: string | null = null, gap = radius * radius;
+  for (const [symbol, points] of paths) {
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i]; if (!a || !b) continue;
+      const ax = a.x * scale.x, ay = a.y * scale.y;
+      const dx = (b.x - a.x) * scale.x, dy = (b.y - a.y) * scale.y;
+      const t = Math.min(1, Math.max(0, ((pointer.x - ax) * dx + (pointer.y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      const d = (pointer.x - ax - t * dx) ** 2 + (pointer.y - ay - t * dy) ** 2;
+      if (d < gap) { gap = d; best = symbol; }
+    }
+  }
+  return best;
+}
+
 export type Check = { label: string; pass: boolean };
 /** Four price-only agreement checks for one stock. This is not a forecast and not an options signal. */
 export function priceChecks(s: FlowSeries, sectorMedian: number): { checks: Check[]; passed: number } {

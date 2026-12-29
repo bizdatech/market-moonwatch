@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSeries, breadth, direction, leaders, priceChecks, sectorFlow, windowSeries, FLAT_BAND, type FlowSeries } from "./priceFlow";
+import { buildSeries, breadth, direction, leaders, nearestFlowPath, unlistedTags, priceChecks, sectorFlow, windowSeries, FLAT_BAND, type FlowSeries } from "./priceFlow";
 
 const mk = (symbol: string, sector: string, closes: (number | null)[], prev = 100): FlowSeries => {
   const s = buildSeries(symbol, sector, prev, closes.map((_, i) => 1000 + i * 1800), closes);
@@ -8,6 +8,20 @@ const mk = (symbol: string, sector: string, closes: (number | null)[], prev = 10
 };
 
 describe("price flow", () => {
+  it("shows eight per side and reserves tags for unlisted stocks", () => {
+    const rows = Array.from({ length: 24 }, (_, i) => mk(`S${i}`, "X", [100, 100 + (i < 12 ? i + 1 : -(i - 11))]));
+    const top = leaders(rows, 8);
+    expect(top.bulls).toHaveLength(8);
+    expect(top.bears).toHaveLength(8);
+    const tags = unlistedTags(rows, 8);
+    expect(tags).toHaveLength(8);
+    expect(tags.every(s => ![...top.bulls, ...top.bears].some(t => t.symbol === s.symbol))).toBe(true);
+  });
+  it("selects curves beyond the old cutoff using screen pixels and rejects distant taps", () => {
+    const paths = new Map([["AAA", [{ x: 640, y: 150 }, { x: 800, y: 168 }, { x: 1000, y: 20 }]]]);
+    expect(nearestFlowPath(paths, { x: 450, y: 47 }, { x: 0.5, y: 0.5 })).toBe("AAA");
+    expect(nearestFlowPath(paths, { x: 450, y: 200 }, { x: 0.5, y: 0.5 })).toBeNull();
+  });
   it("measures every point from the first price of the session and skips missing bars", () => {
     const s = mk("AAA", "Tech", [100, null, 102, 101]);
     expect(s.pct).toEqual([0, 2, 1]);
