@@ -18,3 +18,6 @@
 - [x] Prevent previous-symbol data from being displayed while loading.
 - [x] Separate stock and crypto pages and their favorites/signals.
 - [x] Run focused tests and verify chart switching; save changes.
+
+# Market provider fallback
+- [x] Yahoo-first stocks, scans and ETF comparisons; keyed backup/live/MTF tests pass and browser page switching keeps TD at zero with controlled data.

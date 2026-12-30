@@ -22,8 +22,9 @@ describe('Market data rules', () => {
   it('live loads never fall back to Twelve Data when Alpaca is unavailable', async () => {
     const fetcher = vi.fn().mockRejectedValue(new Error('down')); vi.stubGlobal('fetch', fetcher);
     await expect(fetchHybrid('AMAT', '1h', { alpacaId: 'a', alpacaSecret: 'b', twelve: 't' }, { force: true, allowTwelve: false })).rejects.toThrow();
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(String(fetcher.mock.calls[0]?.[0])).toContain('alpaca');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain('/api/yahoo');
+    expect(String(fetcher.mock.calls[1]?.[0])).toContain('alpaca');
   });
   it('follows Alpaca pagination to retrieve older real candles', async () => {
     const row = (t: string) => ({ t, o: 10, h: 12, l: 9, c: 11, v: 20 });
@@ -35,22 +36,25 @@ describe('Market data rules', () => {
     expect(String(fetcher.mock.calls[1]?.[0])).toContain('page_token=older-page');
     expect(String(fetcher.mock.calls[0]?.[0])).toContain('limit=2000');
   });
-  it('routes paired 2x ETFs to Twelve Data first and regular stocks to Alpaca', async () => {
+  it('tries Yahoo first, then Twelve Data for paired ETFs and Alpaca for regular stocks', async () => {
     expect(isLeveragedETF('AMA')).toBe(true); expect(isLeveragedETF('AMAT')).toBe(false);
     const fetcher = vi.fn().mockResolvedValue({ ok: false, status: 500, json: async () => ({}) }); vi.stubGlobal('fetch', fetcher);
     const keys = { alpacaId: 'a', alpacaSecret: 'b', twelve: 't' };
     await fetchHybrid('AMA', '1D', keys).catch(() => {});
-    expect(String(fetcher.mock.calls[0]?.[0])).toContain('twelvedata');
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain('/api/yahoo');
+    expect(String(fetcher.mock.calls[1]?.[0])).toContain('twelvedata');
     fetcher.mockClear(); await fetchHybrid('NVDA', '1D', keys).catch(() => {});
-    expect(String(fetcher.mock.calls[0]?.[0])).toContain('alpaca');
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain('/api/yahoo');
+    expect(String(fetcher.mock.calls[1]?.[0])).toContain('alpaca');
   });
   it('never loads Binance crypto for a US stock ticker, even when the market is closed', async () => {
     const fetcher = vi.fn().mockRejectedValue(new Error('down')); vi.stubGlobal('fetch', fetcher);
     await expect(fetchHybrid('AXTI', '1D', { alpacaId: 'a', alpacaSecret: 'b', twelve: 't' }, { force: true, now: new Date('2026-11-28T12:00:00Z') })).rejects.toBeTruthy();
     expect(fetcher.mock.calls.some(c => String(c[0]).includes('binance'))).toBe(false);
   });
-  it('detects 401 from Twelve Data on a 2x ETF and swaps to Alpaca with notice', async () => {
+  it('detects 401 from the ETF backup and swaps to Alpaca after Yahoo fails', async () => {
     const fetcher = vi.fn()
+      .mockRejectedValueOnce(new Error('Yahoo unavailable'))
       .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({ code: 401, message: 'Invalid API key' }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ bars: [{ t: '2026-11-23T14:30:00Z', o: 10, h: 12, l: 9, c: 11, v: 20 }] }) });
     vi.stubGlobal('fetch', fetcher);
@@ -59,28 +63,41 @@ describe('Market data rules', () => {
     expect(res.notice).toContain('Twelve Data returned 401');
     expect(res.notice).toContain('Alpaca');
   });
-  it('falls back to Yahoo (free) when both Twelve Data and Alpaca fail with 401', async () => {
+  it('uses Yahoo successfully without calling saved-key providers for stocks or ETFs', async () => {
     const yahooPayload = { chart: { result: [{ timestamp: [1700000000], indicators: { quote: [{ open: [10], high: [12], low: [9], close: [11], volume: [100] }] } }] } };
-    const fetcher = vi.fn()
-      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({}) })
-      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({}) })
-      .mockResolvedValueOnce({ ok: true, json: async () => yahooPayload });
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => yahooPayload });
     vi.stubGlobal('fetch', fetcher);
-    const res = await fetchHybrid('NVDA', '1D', { alpacaId: 'bad', alpacaSecret: 'bad', twelve: 'bad' }, { force: true });
-    expect(res.source).toBe('yahoo');
-    expect(res.feed).toBe('Yahoo (free)');
-    expect(res.notice).toBe('Alpaca & Twelve Data returned 401 — switched to Yahoo (free)');
+    for (const symbol of ['NVDA', 'AMA']) {
+      const res = await fetchHybrid(symbol, '1D', { alpacaId: 'bad', alpacaSecret: 'bad', twelve: 'bad' }, { force: true });
+      expect(res.source).toBe('yahoo');
+      expect(res.feed).toBe('Yahoo (free)');
+      expect(res.notice).toBeUndefined();
+    }
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls.every(c => String(c[0]).startsWith('/api/yahoo'))).toBe(true);
   });
-  it('falls back to Yahoo (free) on Alpaca 401 even during live auto-refresh without calling Twelve Data', async () => {
-    const yahooPayload = { chart: { result: [{ timestamp: [1700000000], indicators: { quote: [{ open: [10], high: [12], low: [9], close: [11], volume: [100] }] } }] } };
+  it('falls back from Yahoo to Alpaca during live refresh without calling Twelve Data', async () => {
     const fetcher = vi.fn()
-      .mockResolvedValueOnce({ ok: false, status: 401, json: async () => ({}) })
-      .mockResolvedValueOnce({ ok: true, json: async () => yahooPayload });
+      .mockRejectedValueOnce(new Error('Yahoo unavailable'))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ bars: [{ t: '2026-11-23T14:30:00Z', o: 10, h: 12, l: 9, c: 11, v: 20 }] }) });
     vi.stubGlobal('fetch', fetcher);
-    const res = await fetchHybrid('AMAT', '1h', { alpacaId: 'bad', alpacaSecret: 'bad', twelve: 't' }, { force: true, allowTwelve: false });
-    expect(res.source).toBe('yahoo');
+    const res = await fetchHybrid('AMAT', '1h', { alpacaId: 'a', alpacaSecret: 'b', twelve: 't' }, { force: true, allowTwelve: false });
+    expect(res.source).toBe('alpaca');
     expect(fetcher.mock.calls.some(c => String(c[0]).includes('twelvedata'))).toBe(false);
+  });
+  it('uses Twelve Data only after Yahoo and Alpaca fail, preserving the 401 notice', async () => {
+    const fetcher = vi.fn()
+      .mockRejectedValueOnce(new Error('Yahoo unavailable'))
+      .mockResolvedValueOnce({ ok: false, status: 401 })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ values: [{ datetime: '2026-11-20', open: '10', high: '12', low: '9', close: '11', volume: '10' }] }) });
+    vi.stubGlobal('fetch', fetcher);
+    const res = await fetchHybrid('BACKUPTEST', '1D', { alpacaId: 'a', alpacaSecret: 'b', twelve: 't' }, { force: true });
+    expect(res.source).toBe('twelve');
     expect(res.notice).toContain('Alpaca returned 401');
+    expect(fetcher.mock.calls.map(c => String(c[0]).split('?')[0])).toEqual(['/api/yahoo', 'https://data.alpaca.markets/v2/stocks/BACKUPTEST/bars', 'https://api.twelvedata.com/time_series']);
+    fetcher.mockClear().mockRejectedValue(new Error('down'));
+    await expect(fetchHybrid('BACKUPTEST', '1D', { alpacaId: 'a', alpacaSecret: 'b', twelve: 't' }, { allowTwelve: false })).rejects.toThrow();
+    expect(fetcher.mock.calls.some(c => String(c[0]).includes('twelvedata'))).toBe(false);
   });
   it('routes non-USDT tickers to Binance when explicit crypto mode is selected, keeping stocks mode isolated', async () => {
     const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => [[1700000000000, '30', '35', '28', '34', '500']] });
@@ -89,18 +106,22 @@ describe('Market data rules', () => {
     expect(res.source).toBe('binance');
     expect(String(fetcher.mock.calls[0]?.[0])).toContain('symbol=AXTIUSDT');
   });
-  it('requests deeper Twelve Data history when Alpaca has fewer than 120', async () => {
+  it('labels short-Alpaca history fallback with the actual Twelve Data provider', async () => {
     const thin = generateDemoBars('AXTI', '1D').slice(0, 119).map(b => ({ t: new Date(b.time * 1000).toISOString(), o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume }));
     const full = generateDemoBars('AXTI', '1D').map(b => ({ datetime: new Date(b.time * 1000).toISOString(), open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume }));
-    const fetcher = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ bars: thin }) }).mockResolvedValueOnce({ ok: true, json: async () => ({ values: full }) });
+    const fetcher = vi.fn().mockRejectedValueOnce(new Error('Yahoo unavailable')).mockResolvedValueOnce({ ok: true, json: async () => ({ bars: thin }) }).mockResolvedValueOnce({ ok: true, json: async () => ({ values: full }) });
     vi.stubGlobal('fetch', fetcher);
-    expect(await fetchAlpaca('AXTI', '1D', { alpacaId: 'test', alpacaSecret: 'test', twelve: 'test' })).toHaveLength(400);
-    expect(fetcher.mock.calls[1]?.[0]).toContain('outputsize=800');
+    const result = await fetchHybrid('AXTI', '1D', { alpacaId: 'test', alpacaSecret: 'test', twelve: 'test' }, { force: true });
+    expect(result.bars).toHaveLength(400);
+    expect(result.source).toBe('twelve');
+    expect(result.feed).toBe('Twelve Data Backup');
+    expect(fetcher.mock.calls[2]?.[0]).toContain('outputsize=800');
   });
   it('keeps thin Alpaca candles when Twelve Data fails', async () => {
-    const fetcher = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ bars: [{ t: '2026-11-23T14:30:00Z', o: 10, h: 12, l: 9, c: 11, v: 20 }] }) }).mockRejectedValueOnce(new Error('Unavailable'));
+    const fetcher = vi.fn().mockRejectedValueOnce(new Error('Yahoo unavailable')).mockResolvedValueOnce({ ok: true, json: async () => ({ bars: [{ t: '2026-11-23T14:30:00Z', o: 10, h: 12, l: 9, c: 11, v: 20 }] }) }).mockRejectedValueOnce(new Error('Unavailable'));
     vi.stubGlobal('fetch', fetcher);
-    const bars = await fetchAlpaca('AMA', '1D', { alpacaId: 'test', alpacaSecret: 'test', twelve: 'test' });
+    const { bars, source } = await fetchHybrid('THINTEST', '1D', { alpacaId: 'test', alpacaSecret: 'test', twelve: 'test' }, { force: true });
+    expect(source).toBe('alpaca');
     expect(bars).toHaveLength(1); expect(bars[0]?.close).toBe(11);
   });
   it('does not fall back at 120 Alpaca bars', async () => {
@@ -124,6 +145,17 @@ describe('Market data rules', () => {
     await vi.advanceTimersByTimeAsync(1000); await pending; expect(fetcher).toHaveBeenCalledTimes(6);
     const cached = fetchHybridMTF('MTFTESTUSDT', keys);
     await vi.advanceTimersByTimeAsync(1250); await cached; expect(fetcher).toHaveBeenCalledTimes(6);
+  });
+  it('does not impose Twelve Data delays on Yahoo MTF loads just because a key is saved', async () => {
+    vi.useFakeTimers();
+    const payload = { chart: { result: [{ timestamp: [1700000000], indicators: { quote: [{ open: [10], high: [12], low: [9], close: [11], volume: [100] }] } }] } };
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => payload });
+    vi.stubGlobal('fetch', fetcher);
+    const pending = fetchHybridMTF('YAHOOMTF', { alpacaId: 'a', alpacaSecret: 'b', twelve: 't' }, 'stocks');
+    await vi.advanceTimersByTimeAsync(1250);
+    const result = await pending;
+    expect(TIMEFRAMES.every(tf => result[tf].source === 'yahoo')).toBe(true);
+    expect(fetcher.mock.calls.every(c => String(c[0]).startsWith('/api/yahoo'))).toBe(true);
   });
   it('allows crypto all day and US stocks only in open sessions', () => {
     expect(liveAllowed('BTCUSDT', 'Binance 24/7', new Date('2026-11-22T15:00:00Z'))).toBe(true);

@@ -259,10 +259,6 @@ export async function fetchAlpaca(symbol: string, tf: Timeframe, keys: ApiKeys, 
     pages.add(token); q.set("page_token", token);
   } while (!signal?.aborted);
   const bars = adjustSplits(clean(rows)).slice(-HISTORY_BARS[tf]);
-  if (bars.length < 120 && keys.twelve) {
-    try { return await twelve(symbol, tf, keys, signal); }
-    catch { if (signal?.aborted) throw new ProviderError('Request cancelled'); }
-  }
   return bars;
 }
 /** UTC-aligned aggregation: actual OHLCV only, never invent missing sessions. */
@@ -406,7 +402,7 @@ export async function fetchYahoo(symbol: string, tf: Timeframe, signal?: AbortSi
   if (tf === "1h") return hourly.slice(-HISTORY_BARS[tf]);
   return aggregateET(hourly, tf === "2h" ? 2 : tf === "3h" ? 3 : 4).slice(-HISTORY_BARS[tf]);
 }
-/** Automatic 3-source router: crypto→Binance; US stocks by session with failover. Throws only when every source fails. */
+/** Crypto uses Binance; stocks and ETFs use Yahoo first, then configured backups. */
 export async function fetchHybrid(
   symbol: string,
   tf: Timeframe,
@@ -416,7 +412,7 @@ export async function fetchHybrid(
   const useBinance = opts.mode === "crypto" || (!opts.mode && symbol.endsWith("USDT"));
   const id = `${useBinance ? "crypto" : "stocks"}_${symbol}_${tf}`;
   const hit = hybridCache.get(id);
-  if (!opts.force && hit && Date.now() - hit.at < HYBRID_CACHE_MS) return hit.value;
+  if (!opts.force && hit && Date.now() - hit.at < HYBRID_CACHE_MS && !(opts.allowTwelve === false && hit.value.source === "twelve")) return hit.value;
   const session = usSession(opts.now);
   const sig = opts.signal;
   type Step = [Feed, MarketResult["source"], string, () => Promise<Bar[]>];
@@ -424,27 +420,26 @@ export async function fetchHybrid(
     session === "rth" ? "Alpaca RTH" : "Alpaca Extended",
     "alpaca",
     "Alpaca",
-    () => fetchAlpaca(symbol, tf, opts.allowTwelve === false ? { ...keys, twelve: "" } : keys, sig),
+    () => fetchAlpaca(symbol, tf, keys, sig),
   ];
   const td: Step = ["Twelve Data Backup", "twelve", "Twelve Data", () => twelve(symbol, tf, keys, sig)];
   // Stocks never query Binance: only explicit crypto mode or USDT pairs route to Binance.
   const yahoo: Step = ["Yahoo (free)", "yahoo", "Yahoo", () => fetchYahoo(symbol, tf, sig)];
-  const keyed: Step[] = !keys.alpacaId && !keys.twelve ? []
-    : opts.allowTwelve === false ? [alpaca]
-    : isLeveragedETF(symbol) && keys.twelve
-      ? [["Twelve Data (ETF)", "twelve", "Twelve Data", () => twelve(symbol, tf, keys, sig)], alpaca]
-      : [alpaca, td];
-  // Yahoo is the keyless default and the last fallback behind any configured keys.
+  const hasAlpaca = Boolean(keys.alpacaId && keys.alpacaSecret);
+  const hasTwelve = opts.allowTwelve !== false && Boolean(keys.twelve);
+  const keyed: Step[] = isLeveragedETF(symbol)
+    ? [...(hasTwelve ? [["Twelve Data (ETF)", "twelve", "Twelve Data", () => twelve(symbol, tf, keys, sig)] as Step] : []), ...(hasAlpaca ? [alpaca] : [])]
+    : [...(hasAlpaca ? [alpaca] : []), ...(hasTwelve ? [td] : [])];
   const pair = toBinancePair(symbol);
   const chain: Step[] = useBinance
     ? [
         ["Binance 24/7", "binance", "Binance Spot", () => fetchBinance(pair, tf, false, sig)],
         ["Binance 24/7", "binance", "Binance Futures", () => fetchBinance(pair, tf, true, sig)],
       ]
-    : opts.allowTwelve === false && keyed.length ? keyed : [...keyed, yahoo];
+    : [yahoo, ...keyed];
   let lastError: unknown = null;
   const authFailed: string[] = [];
-  let yahooAdded = chain.includes(yahoo);
+  let shortAlpaca: MarketResult | undefined;
   for (let i = 0; i < chain.length; i++) {
     const step = chain[i];
     if (!step) continue;
@@ -452,6 +447,11 @@ export async function fetchHybrid(
     try {
       const notice = authFailed.length ? `${authFailed.join(" & ")} returned 401 — switched to ${feed}` : undefined;
       const value: MarketResult = { bars: await run(), source, feed, loadedAt: Date.now(), ...(notice ? { notice } : {}) };
+      // A short Alpaca history may need the next backup, but never disguise TD bars as Alpaca.
+      if (source === "alpaca" && value.bars.length < 120 && chain.slice(i + 1).some(step => step[1] === "twelve")) {
+        shortAlpaca = value;
+        continue;
+      }
       hybridCache.set(id, { at: Date.now(), value });
       return value;
     } catch (e) {
@@ -459,9 +459,12 @@ export async function fetchHybrid(
       lastError = e;
       if (isUnauthorizedError(e)) {
         if (!authFailed.includes(label)) authFailed.push(label);
-        if (!useBinance && !yahooAdded) { chain.push(yahoo); yahooAdded = true; }
       }
     }
+  }
+  if (shortAlpaca) {
+    hybridCache.set(id, { at: Date.now(), value: shortAlpaca });
+    return shortAlpaca;
   }
   throw lastError instanceof Error ? lastError : new ProviderError("All market sources failed");
 }
@@ -470,7 +473,8 @@ export async function fetchHybridMTF(symbol: string, keys: ApiKeys, mode?: Asset
   const out = {} as Record<Timeframe, MarketResult>;
   const isCrypto = mode === "crypto" || (!mode && symbol.endsWith("USDT"));
   for (const [i, tf] of TIMEFRAMES.entries()) {
-    if (i) await new Promise((r) => setTimeout(r, keys.twelve && !isCrypto ? 8100 : 250));
+    const previous = TIMEFRAMES[i - 1];
+    if (i) await new Promise((r) => setTimeout(r, !isCrypto && previous && out[previous]?.source === "twelve" ? 8100 : 250));
     out[tf] = await fetchHybrid(symbol, tf, keys, mode ? { mode } : {});
   }
   return out;
@@ -492,7 +496,7 @@ export const ETF_PAIRS: Record<string, string[]> = {
   QQQ: ["TQQQ"],
 };
 
-/** Paired leveraged ETFs trade too thinly for Alpaca's free IEX feed, so they prefer Twelve Data's consolidated prices. */
+/** Paired leveraged ETFs prefer Twelve Data over IEX only when Yahoo fails. */
 export function isLeveragedETF(symbol: string) {
   return Object.values(ETF_PAIRS).some((list) => list.includes(symbol));
 }
