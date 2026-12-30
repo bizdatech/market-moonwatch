@@ -49,9 +49,9 @@
   --down: oklch(0.65 0.19 25);
   --gold: oklch(0.79 0.13 88);
   --trend: oklch(0.73 0.165 116);
-  --ema-fast: #c8e624;
-  --ema-slow: #888888;
-  --ema-long: #555555;
+  --ema-fast: #ec4899;
+  --ema-slow: #facc15;
+  --ema-long: #1d4ed8;
   --zone-support: #c8e624;
   --zone-resistance: #ff1744;
   --atr-band: #b05cff;
