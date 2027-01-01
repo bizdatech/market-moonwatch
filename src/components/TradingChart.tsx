@@ -221,7 +221,6 @@ export function TradingChart({
     let frame = 0;
     let inView = true;
     let dragging = false;
-    let lastDraw = 0;
 
     const draw = () => {
       const { bars, engine, settings, viewKey } = latest.current;
@@ -483,16 +482,14 @@ export function TradingChart({
       ctx.restore();
     };
 
-    // Idle charts do no overlay work. Coalesce interaction/data/resize draws to 30 fps.
+    // Coalesce events into one draw at the next display frame; never run an idle loop.
     queueDraw = () => {
       if (frame || !inView || document.visibilityState === 'hidden') return;
-      const render = (now: number) => {
-        if (now - lastDraw < 1000 / 30) { frame = requestAnimationFrame(render); return; }
+      frame = requestAnimationFrame(() => {
         frame = 0;
         if (!inView || document.visibilityState === 'hidden') return;
-        lastDraw = now; draw();
-      };
-      frame = requestAnimationFrame(render);
+        draw();
+      });
     };
     // Read the actual pointer height, not the magnet-snapped candle price.
     // Direct DOM updates avoid rerendering the workspace on every movement.
