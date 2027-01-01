@@ -5,6 +5,7 @@ import type { EngineOutput, Settings } from "@/engine/bizTrendEngine";
 import { vwapSeries } from "@/engine/analysis";
 import { anchoredRange, latestCandleRange } from "@/lib/chartViewport";
 import { getMoomooLevels, subscribeMoomooLevels } from "@/lib/moomooLevels";
+import { nearestIndicator, type IndicatorSegment } from "@/lib/indicatorHitTest";
 
 export type ChartCommand = "in" | "out" | "fit" | "latest";
 
@@ -123,12 +124,14 @@ export function TradingChart({
     let currentKey: string | null = null;
     let firstTime: number | undefined;
     let timeIndex = new Map<number, number>();
+    let indicatorLines: { name: string; color: string; points: Map<number, { value: number; newSession?: boolean; rising?: boolean }> }[] = [];
     let queueDraw = () => {};
 
     update.current = () => {
       tag.hidden = true;
       const { bars, engine, settings, viewKey } = latest.current;
       if (!bars.length || !engine) {
+        indicatorLines = [];
         if (currentKey !== viewKey) {
           for (const series of [candles, volume, fast, slow, long, vwapLine]) series.setData([]);
           candles.setMarkers([]);
@@ -163,11 +166,27 @@ export function TradingChart({
       }
 
       const intraday = bars[1] !== undefined && bars[0] !== undefined && bars[1].time - bars[0].time < 80_000;
+      const vwapPoints = settings.vwap && intraday ? vwapSeries(bars) : [];
+      indicatorLines = [];
+      const addIndicator = (name: string, color: string, points: { time: number; value: number; newSession?: boolean }[]) => {
+        indicatorLines.push({ name, color, points: new Map(points.map(p => [p.time, p])) });
+      };
+      if (settings.ema) {
+        addIndicator(`EMA ${settings.emaFast}`, rgb('--ema-fast'), engine.emas.fast);
+        addIndicator(`EMA ${settings.emaSlow}`, rgb('--ema-slow'), engine.emas.slow);
+        addIndicator(`EMA ${settings.emaLong}`, rgb('--ema-long'), engine.emas.long);
+      }
+      if (vwapPoints.length) addIndicator('VWAP', '#38bdf8', vwapPoints);
+      if (settings.trendlines) {
+        addIndicator('TREND', gold, engine.mid);
+        addIndicator('ATR Upper', rgb('--atr-band'), engine.upper);
+        addIndicator('ATR Lower', rgb('--atr-band'), engine.lower);
+      }
       vwapLine.applyOptions({ visible: settings.vwap && intraday });
       // The first point of each session is transparent so the line never joins one day's VWAP to the next.
       vwapLine.setData(
         settings.vwap && intraday
-          ? vwapSeries(bars).map((p) => ({ time: p.time as UTCTimestamp, value: p.value, ...(p.newSession ? { color: "rgba(56,189,248,0)" } : {}) }))
+          ? vwapPoints.map((p) => ({ time: p.time as UTCTimestamp, value: p.value, ...(p.newSession ? { color: "rgba(56,189,248,0)" } : {}) }))
           : [],
       );
 
@@ -489,10 +508,34 @@ export function TradingChart({
         hidePrice();
         return;
       }
-      const price = candles.coordinateToPrice(y);
+      const logical = chart.timeScale().coordinateToLogical(x);
+      const segments: IndicatorSegment[] = [];
+      if (logical !== null) {
+        const i = Math.floor(logical);
+        const a = latest.current.bars[i];
+        const b = latest.current.bars[i + 1];
+        if (a && b) {
+          const ax = chart.timeScale().timeToCoordinate(a.time as UTCTimestamp);
+          const bx = chart.timeScale().timeToCoordinate(b.time as UTCTimestamp);
+          if (ax !== null && bx !== null) for (const line of indicatorLines) {
+            const av = line.points.get(a.time);
+            const bv = line.points.get(b.time);
+            // Do not recognize the invisible VWAP bridge between sessions.
+            if (!av || !bv || bv.newSession) continue;
+            const ay = candles.priceToCoordinate(av.value);
+            const by = candles.priceToCoordinate(bv.value);
+            const lineColor = line.name === 'TREND' ? rgb(bv.rising ? '--trend-up' : '--trend-down') : line.color;
+            if (ay !== null && by !== null) segments.push({ name: line.name, color: lineColor, a: { x: ax, y: ay }, b: { x: bx, y: by } });
+          }
+        }
+      }
+      const hit = nearestIndicator(segments, x, y);
+      const price = candles.coordinateToPrice(hit?.y ?? y);
       if (price === null || !Number.isFinite(price)) { hidePrice(); return; }
       const digits = Math.abs(price) < 1 ? 6 : Math.abs(price) < 10 ? 4 : 2;
-      tag.textContent = `$${price.toFixed(digits)}`;
+      tag.textContent = `${hit ? `${hit.name} · ` : ''}$${price.toFixed(digits)}`;
+      tag.style.borderColor = hit?.color ?? '';
+      tag.style.color = hit?.color ?? '';
       tag.hidden = false;
       const touch = event.pointerType === 'touch';
       const left = touch ? x - tag.offsetWidth / 2 : x + 14;
