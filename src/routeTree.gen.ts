@@ -15,6 +15,10 @@ import { Route as FlowRouteImport } from './routes/flow'
 import { Route as MoomooRouteImport } from './routes/moomoo'
 import { Route as ApiFlowRouteImport } from './routes/api.flow'
 import { Route as ApiYahooRouteImport } from './routes/api.yahoo'
+import { Route as ApiPublicCandlesRouteImport } from './routes/api/public/candles'
+import { Route as ApiPublicFlowRouteImport } from './routes/api/public/flow'
+import { Route as ApiPublicQuotesRouteImport } from './routes/api/public/quotes'
+import { Route as ApiPublicVersionRouteImport } from './routes/api/public/version'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -46,6 +50,26 @@ const ApiYahooRoute = ApiYahooRouteImport.update({
   path: '/api/yahoo',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicCandlesRoute = ApiPublicCandlesRouteImport.update({
+  id: '/api/public/candles',
+  path: '/api/public/candles',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicFlowRoute = ApiPublicFlowRouteImport.update({
+  id: '/api/public/flow',
+  path: '/api/public/flow',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicQuotesRoute = ApiPublicQuotesRouteImport.update({
+  id: '/api/public/quotes',
+  path: '/api/public/quotes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicVersionRoute = ApiPublicVersionRouteImport.update({
+  id: '/api/public/version',
+  path: '/api/public/version',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -54,6 +78,10 @@ export interface FileRoutesByFullPath {
   '/moomoo': typeof MoomooRoute
   '/api/flow': typeof ApiFlowRoute
   '/api/yahoo': typeof ApiYahooRoute
+  '/api/public/candles': typeof ApiPublicCandlesRoute
+  '/api/public/flow': typeof ApiPublicFlowRoute
+  '/api/public/quotes': typeof ApiPublicQuotesRoute
+  '/api/public/version': typeof ApiPublicVersionRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -62,6 +90,10 @@ export interface FileRoutesByTo {
   '/moomoo': typeof MoomooRoute
   '/api/flow': typeof ApiFlowRoute
   '/api/yahoo': typeof ApiYahooRoute
+  '/api/public/candles': typeof ApiPublicCandlesRoute
+  '/api/public/flow': typeof ApiPublicFlowRoute
+  '/api/public/quotes': typeof ApiPublicQuotesRoute
+  '/api/public/version': typeof ApiPublicVersionRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -71,12 +103,36 @@ export interface FileRoutesById {
   '/moomoo': typeof MoomooRoute
   '/api/flow': typeof ApiFlowRoute
   '/api/yahoo': typeof ApiYahooRoute
+  '/api/public/candles': typeof ApiPublicCandlesRoute
+  '/api/public/flow': typeof ApiPublicFlowRoute
+  '/api/public/quotes': typeof ApiPublicQuotesRoute
+  '/api/public/version': typeof ApiPublicVersionRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/crypto' | '/flow' | '/moomoo' | '/api/flow' | '/api/yahoo'
+  fullPaths:
+    | '/'
+    | '/crypto'
+    | '/flow'
+    | '/moomoo'
+    | '/api/flow'
+    | '/api/yahoo'
+    | '/api/public/candles'
+    | '/api/public/flow'
+    | '/api/public/quotes'
+    | '/api/public/version'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/crypto' | '/flow' | '/moomoo' | '/api/flow' | '/api/yahoo'
+  to:
+    | '/'
+    | '/crypto'
+    | '/flow'
+    | '/moomoo'
+    | '/api/flow'
+    | '/api/yahoo'
+    | '/api/public/candles'
+    | '/api/public/flow'
+    | '/api/public/quotes'
+    | '/api/public/version'
   id:
     | '__root__'
     | '/'
@@ -85,6 +141,10 @@ export interface FileRouteTypes {
     | '/moomoo'
     | '/api/flow'
     | '/api/yahoo'
+    | '/api/public/candles'
+    | '/api/public/flow'
+    | '/api/public/quotes'
+    | '/api/public/version'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -94,6 +154,10 @@ export interface RootRouteChildren {
   MoomooRoute: typeof MoomooRoute
   ApiFlowRoute: typeof ApiFlowRoute
   ApiYahooRoute: typeof ApiYahooRoute
+  ApiPublicCandlesRoute: typeof ApiPublicCandlesRoute
+  ApiPublicFlowRoute: typeof ApiPublicFlowRoute
+  ApiPublicQuotesRoute: typeof ApiPublicQuotesRoute
+  ApiPublicVersionRoute: typeof ApiPublicVersionRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -140,6 +204,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiYahooRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/candles': {
+      id: '/api/public/candles'
+      path: '/api/public/candles'
+      fullPath: '/api/public/candles'
+      preLoaderRoute: typeof ApiPublicCandlesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/flow': {
+      id: '/api/public/flow'
+      path: '/api/public/flow'
+      fullPath: '/api/public/flow'
+      preLoaderRoute: typeof ApiPublicFlowRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/quotes': {
+      id: '/api/public/quotes'
+      path: '/api/public/quotes'
+      fullPath: '/api/public/quotes'
+      preLoaderRoute: typeof ApiPublicQuotesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/version': {
+      id: '/api/public/version'
+      path: '/api/public/version'
+      fullPath: '/api/public/version'
+      preLoaderRoute: typeof ApiPublicVersionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -150,6 +242,10 @@ const rootRouteChildren: RootRouteChildren = {
   MoomooRoute: MoomooRoute,
   ApiFlowRoute: ApiFlowRoute,
   ApiYahooRoute: ApiYahooRoute,
+  ApiPublicCandlesRoute: ApiPublicCandlesRoute,
+  ApiPublicFlowRoute: ApiPublicFlowRoute,
+  ApiPublicQuotesRoute: ApiPublicQuotesRoute,
+  ApiPublicVersionRoute: ApiPublicVersionRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

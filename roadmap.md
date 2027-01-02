@@ -21,3 +21,7 @@
 
 # Market provider fallback
 - [x] Yahoo-first stocks, scans and ETF comparisons; keyed backup/live/MTF tests pass and browser page switching keeps TD at zero with controlled data.
+
+# Native app (expo/)
+- [x] Restore native Chart, Markets and Flow screens sharing the web feeds; verified in Quick view with live data.
+- [ ] Owner to test an installed Android build on a real phone.

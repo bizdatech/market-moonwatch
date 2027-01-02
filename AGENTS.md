@@ -56,3 +56,6 @@ use the editor.
 - Price Flow lives at /flow as its own board (`src/components/flow`, maths in `src/lib/priceFlow.ts`, fixed universe in `src/lib/flowUniverse.ts`, batched keyless feed in `/api/flow`); it is price-only, so never label it with options or positioning terms until a provider supplies that data.
 
 - Keep Moomoo read-only calls behind the existing `/moomoo` HttpOnly session, returning only normalized readings with private no-store caching; use on-demand reads capped at 40 nearest-expiry option contracts, never chart polling, because credentials and quota must stay isolated.
+
+## Native mobile app (`expo/`)
+- Keep the Expo mobile app under `expo/` talking only to typed public operations under `src/routes/api/public/` (`candles`, `quotes`, `flow`, `version`) via generated `expo/lib/api.gen.ts`, so mobile shares the web backend and BizTrend engine without altering existing website routes or behaviour.
